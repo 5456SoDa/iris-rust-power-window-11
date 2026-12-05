@@ -56,27 +56,50 @@ where
 
 /// Bind a Unix socket, creating the parent directory when it is missing.
 ///
-/// An existing socket file at `path` is removed before the bind. The path is
-/// the one from [`crate::IpcEndpoint::local_default`]: `$XDG_RUNTIME_DIR/iris/iris.sock`,
-/// or `/tmp/iris-$UID.sock`.
+/// An existing socket file at `path` is removed only after confirming no live
+/// daemon is listening on it. Parent directories are restricted to `0700` and
+/// the socket file to `0600`.
 #[cfg(unix)]
 pub fn bind_unix(path: &std::path::Path) -> Result<tokio::net::UnixListener, Error> {
+    use std::os::unix::fs::PermissionsExt;
+
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent).map_err(|err| Error::Io(err.to_string()))?;
+            let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
         }
     }
-    match tokio::net::UnixListener::bind(path) {
-        Ok(listener) => Ok(listener),
+    let listener = match tokio::net::UnixListener::bind(path) {
+        Ok(listener) => listener,
         Err(err)
             if err.kind() == std::io::ErrorKind::AddrInUse
                 || err.kind() == std::io::ErrorKind::AlreadyExists =>
         {
-            std::fs::remove_file(path).map_err(|err| Error::Io(err.to_string()))?;
-            tokio::net::UnixListener::bind(path).map_err(|err| Error::Io(err.to_string()))
+            match std::os::unix::net::UnixStream::connect(path) {
+                Ok(_) => {
+                    return Err(Error::Io(format!(
+                        "daemon already listening on {}",
+                        path.display()
+                    )));
+                }
+                Err(probe) if probe.kind() == std::io::ErrorKind::WouldBlock => {
+                    return Err(Error::Io(format!(
+                        "daemon already listening on {}",
+                        path.display()
+                    )));
+                }
+                Err(_) => {
+                    std::fs::remove_file(path).map_err(|err| Error::Io(err.to_string()))?;
+                    tokio::net::UnixListener::bind(path)
+                        .map_err(|err| Error::Io(err.to_string()))?
+                }
+            }
         }
-        Err(err) => Err(Error::Io(err.to_string())),
-    }
+        Err(err) => return Err(Error::Io(err.to_string())),
+    };
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+        .map_err(|err| Error::Io(err.to_string()))?;
+    Ok(listener)
 }
 
 /// One Windows named-pipe instance waiting for the next client.
@@ -93,10 +116,10 @@ pub struct NamedPipeListener {
 impl NamedPipeListener {
     /// Bind `name`, which includes the `\\.\pipe\` prefix.
     ///
-    /// The first attempt asks to be the first instance. If the pipe already
-    /// exists, a later instance is created on the same name.
+    /// Requires this process to be the first instance so a second daemon cannot
+    /// share or hijack an active pipe.
     pub fn bind(name: &str) -> Result<Self, Error> {
-        let server = open_server(name, true).or_else(|_| open_server(name, false))?;
+        let server = open_server(name, true)?;
         Ok(Self {
             name: name.to_owned(),
             server: Some(server),
