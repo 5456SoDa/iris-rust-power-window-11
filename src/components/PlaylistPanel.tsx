@@ -1,17 +1,48 @@
 import type { ManagerSettings, SavedWallpaper } from "../settings";
+import { kindLabel } from "../types";
+import {
+  IconChevronDown,
+  IconChevronUp,
+  IconKind,
+  IconPlay,
+  IconPlaylist,
+  IconPlus,
+  IconShuffle,
+  IconSkipNext,
+  IconTrash,
+} from "./ui/Icons";
+import { Badge, Button, EmptyState, Switch } from "./ui/Primitives";
 
 interface PlaylistPanelProps {
   settings: ManagerSettings;
   current: SavedWallpaper | null;
+  activePath: string | null;
+  countdownSeconds: number | null;
   onChange: (next: ManagerSettings) => void;
   onPlay: (item: SavedWallpaper) => void;
   onNext: () => void;
   pending: boolean;
 }
 
+const INTERVAL_PRESETS = [
+  { label: "30s", seconds: 30 },
+  { label: "1m", seconds: 60 },
+  { label: "5m", seconds: 300 },
+  { label: "15m", seconds: 900 },
+  { label: "30m", seconds: 1800 },
+];
+
+function formatCountdown(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
 export function PlaylistPanel({
   settings,
   current,
+  activePath,
+  countdownSeconds,
   onChange,
   onPlay,
   onNext,
@@ -28,7 +59,7 @@ export function PlaylistPanel({
   }
 
   function removeAt(index: number) {
-    patch({ playlist: settings.playlist.filter((_, itemIndex) => itemIndex !== index) });
+    patch({ playlist: settings.playlist.filter((_, idx) => idx !== index) });
   }
 
   function move(index: number, direction: -1 | 1) {
@@ -42,120 +73,244 @@ export function PlaylistPanel({
     patch({ playlist: next });
   }
 
-  return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Playlist</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Iris applies the next wallpaper on a timer. The list stays on this computer.
-        </p>
-      </header>
+  const canAddCurrent =
+    Boolean(current) &&
+    current?.kind !== "directory" &&
+    !settings.playlist.some((item) => item.path === current?.path);
 
-      <section className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-sm">
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      {/* Scheduler controls */}
+      <section className="rounded-[var(--radius-lg)] border border-border bg-card p-5 shadow-(--shadow-card)">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h2 className="text-base font-semibold text-foreground">Rotation schedule</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Automatically cycle through wallpapers stored on this machine.
+            </p>
+          </div>
+          {settings.playlistEnabled && countdownSeconds !== null ? (
+            <Badge tone="success" dot>
+              <span className="tabular-nums">Next in {formatCountdown(countdownSeconds)}</span>
+            </Badge>
+          ) : (
+            <Badge tone="neutral">Manual</Badge>
+          )}
+        </div>
+
+        <div className="mt-4 divide-y divide-border">
+          <Switch
+            label="Rotate automatically"
+            description="Advance to the next wallpaper whenever the interval elapses"
             checked={settings.playlistEnabled}
-            onChange={(event) => patch({ playlistEnabled: event.currentTarget.checked })}
+            onChange={(playlistEnabled) => patch({ playlistEnabled })}
           />
-          Rotate automatically
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+          <Switch
+            label="Shuffle order"
+            description="Choose a different random item on each transition"
             checked={settings.shufflePlaylist}
-            onChange={(event) => patch({ shufflePlaylist: event.currentTarget.checked })}
+            onChange={(shufflePlaylist) => patch({ shufflePlaylist })}
           />
-          Shuffle
-        </label>
-        <label className="block text-sm">
-          Seconds between wallpapers
-          <input
-            className="mt-1 w-full rounded-md border border-border bg-input px-3 py-2"
-            inputMode="numeric"
-            min={5}
-            value={settings.playlistSeconds}
-            onChange={(event) => {
-              const parsed = Number(event.currentTarget.value);
-              const seconds = Number.isFinite(parsed) && parsed >= 5 ? Math.floor(parsed) : 5;
-              patch({ playlistSeconds: seconds, playlistMinutes: Math.max(1, Math.round(seconds / 60)) });
-            }}
-          />
-        </label>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="rounded-md bg-secondary px-3 py-2 text-sm"
-            onClick={addCurrent}
-            disabled={!current || current.kind === "directory"}
-          >
-            Add current
-          </button>
-          <button
-            type="button"
-            className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50"
-            onClick={onNext}
-            disabled={pending || settings.playlist.length === 0}
-          >
-            Next wallpaper
-          </button>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-end justify-between gap-4 border-t border-border pt-4">
+          <div className="space-y-2">
+            <label htmlFor="playlist-seconds" className="block text-xs font-medium text-muted-foreground">
+              Interval between transitions (seconds)
+            </label>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                id="playlist-seconds"
+                inputMode="numeric"
+                min={5}
+                value={settings.playlistSeconds}
+                onChange={(event) => {
+                  const parsed = Number(event.currentTarget.value);
+                  const seconds = Number.isFinite(parsed) && parsed >= 5 ? Math.floor(parsed) : 5;
+                  patch({
+                    playlistSeconds: seconds,
+                    playlistMinutes: Math.max(1, Math.round(seconds / 60)),
+                  });
+                }}
+                className="h-8 w-24 rounded-[var(--radius-sm)] border border-border bg-input px-2.5 tabular-nums font-mono text-xs text-foreground"
+              />
+              {INTERVAL_PRESETS.map((preset) => {
+                const active = settings.playlistSeconds === preset.seconds;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() =>
+                      patch({
+                        playlistSeconds: preset.seconds,
+                        playlistMinutes: Math.max(1, Math.round(preset.seconds / 60)),
+                      })
+                    }
+                    className={`h-8 rounded-[var(--radius-sm)] border px-2.5 tabular-nums text-xs font-medium transition-colors ${
+                      active
+                        ? "border-primary bg-primary-tint text-primary"
+                        : "border-border bg-surface-1 text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!canAddCurrent}
+              onClick={addCurrent}
+            >
+              <IconPlus size={14} />
+              <span>Add selected</span>
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={pending || settings.playlist.length === 0}
+              onClick={onNext}
+            >
+              {settings.shufflePlaylist ? <IconShuffle size={14} /> : <IconSkipNext size={14} />}
+              <span>Next wallpaper</span>
+            </Button>
+          </div>
         </div>
       </section>
 
-      {settings.playlist.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-          Apply a wallpaper or star one, then add it here.
-        </p>
-      ) : (
-        <ol className="space-y-2">
-          {settings.playlist.map((item, index) => (
-            <li
-              key={item.path}
-              className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3"
+      {/* Queue section */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-foreground">
+            Queue <span className="tabular-nums text-muted-foreground">({settings.playlist.length})</span>
+          </h2>
+          {settings.playlist.length > 0 ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => patch({ playlist: [], playlistEnabled: false })}
             >
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{item.title}</p>
-                <p className="truncate font-mono text-xs text-muted-foreground">{item.path}</p>
-              </div>
-              <button type="button" className="text-xs" onClick={() => onPlay(item)} disabled={pending}>
-                Play
-              </button>
-              <button type="button" className="text-xs" onClick={() => move(index, -1)} disabled={index === 0}>
-                Up
-              </button>
-              <button
-                type="button"
-                className="text-xs"
-                onClick={() => move(index, 1)}
-                disabled={index === settings.playlist.length - 1}
-              >
-                Down
-              </button>
-              <button type="button" className="text-xs text-destructive" onClick={() => removeAt(index)}>
-                Remove
-              </button>
-            </li>
-          ))}
-        </ol>
-      )}
+              Clear queue
+            </Button>
+          ) : null}
+        </div>
 
-      {settings.recent.length > 0 ? (
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold">Recent</h2>
-          <ul className="space-y-2">
-            {settings.recent.map((item) => (
-              <li key={item.path}>
-                <button
-                  type="button"
-                  className="w-full truncate rounded-lg border border-border px-3 py-2 text-left text-sm"
-                  onClick={() => onPlay(item)}
-                  disabled={pending}
+        {settings.playlist.length === 0 ? (
+          <EmptyState
+            icon={<IconPlaylist size={20} />}
+            title="Your playlist queue is empty"
+            description="Inspect a wallpaper in the Library and click Add to playlist, or build a multi-image slideshow directly from the Library toolbar."
+          />
+        ) : (
+          <ol className="divide-y divide-border overflow-hidden rounded-[var(--radius-lg)] border border-border bg-card shadow-(--shadow-card)">
+            {settings.playlist.map((item, index) => {
+              const isPlaying = activePath === item.path;
+              return (
+                <li
+                  key={item.path}
+                  className={`flex items-center gap-3 px-4 py-3 transition-colors ${
+                    isPlaying ? "bg-primary-tint/50" : "hover:bg-surface-2/40"
+                  }`}
                 >
-                  {item.title}
-                </button>
-              </li>
+                  <span className="w-6 shrink-0 tabular-nums font-mono text-xs text-muted-foreground">
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
+                  <div className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-2 text-muted-foreground">
+                    <IconKind kind={item.kind} size={15} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <p className="truncate text-sm font-medium text-foreground">{item.title}</p>
+                      <Badge tone="neutral">{kindLabel(item.kind)}</Badge>
+                      {isPlaying ? (
+                        <Badge tone="success" dot>
+                          Active
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                      {item.path}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={pending}
+                      onClick={() => onPlay(item)}
+                      aria-label={`Play ${item.title}`}
+                    >
+                      <IconPlay size={13} />
+                      <span className="hidden sm:inline">Play</span>
+                    </Button>
+                    <button
+                      type="button"
+                      aria-label={`Move ${item.title} up`}
+                      disabled={index === 0}
+                      onClick={() => move(index, -1)}
+                      className="flex size-8 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground hover:bg-surface-2 hover:text-foreground disabled:opacity-35"
+                    >
+                      <IconChevronUp size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Move ${item.title} down`}
+                      disabled={index === settings.playlist.length - 1}
+                      onClick={() => move(index, 1)}
+                      className="flex size-8 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground hover:bg-surface-2 hover:text-foreground disabled:opacity-35"
+                    >
+                      <IconChevronDown size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${item.title} from queue`}
+                      onClick={() => removeAt(index)}
+                      className="flex size-8 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground hover:bg-destructive-tint hover:text-destructive"
+                    >
+                      <IconTrash size={14} />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
+
+      {/* Recent history */}
+      {settings.recent.length > 0 ? (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-foreground">Recently applied</h2>
+            <Button variant="ghost" size="sm" onClick={() => patch({ recent: [] })}>
+              Clear history
+            </Button>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {settings.recent.map((item) => (
+              <button
+                key={item.path}
+                type="button"
+                disabled={pending}
+                onClick={() => onPlay(item)}
+                className="flex items-center gap-3 rounded-[var(--radius-md)] border border-border bg-card px-3.5 py-2.5 text-left transition-colors hover:border-border-strong hover:bg-surface-2/60 disabled:opacity-50"
+              >
+                <div className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-surface-2 text-muted-foreground">
+                  <IconKind kind={item.kind} size={15} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-foreground">{item.title}</p>
+                  <p className="truncate text-xs text-muted-foreground">{kindLabel(item.kind)}</p>
+                </div>
+                <IconPlay size={13} className="shrink-0 text-muted-foreground" />
+              </button>
             ))}
-          </ul>
+          </div>
         </section>
       ) : null}
     </div>
