@@ -93,6 +93,9 @@ pub struct DaemonConfig {
     /// Pause wallpapers while a game is detected.
     #[serde(default = "default_true")]
     pub pause_on_game: bool,
+    /// Reapply the last active wallpaper on startup.
+    #[serde(default)]
+    pub restore_wallpaper: bool,
 }
 
 impl Default for DaemonConfig {
@@ -102,6 +105,7 @@ impl Default for DaemonConfig {
             log: LogConfig::default(),
             pause_on_fullscreen: true,
             pause_on_game: true,
+            restore_wallpaper: false,
         }
     }
 }
