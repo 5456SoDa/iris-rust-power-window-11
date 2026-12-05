@@ -23,6 +23,14 @@ use crate::Bounds;
 static SOFTWARE: AtomicBool = AtomicBool::new(false);
 static PROFILE: AtomicU64 = AtomicU64::new(1);
 
+struct ProfileCleanup(PathBuf);
+
+impl Drop for ProfileCleanup {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod platform {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,6 +51,8 @@ mod platform {
         #[allow(dead_code)]
         context: wry::WebContext,
         closed: Arc<AtomicBool>,
+        #[allow(dead_code)]
+        profile: super::ProfileCleanup,
     }
 
     pub fn open(project: &WebProject, bounds: Bounds) -> Result<Host, String> {
@@ -90,6 +100,8 @@ mod platform {
             self.window.move_(bounds.x, bounds.y);
         }
 
+        pub fn reattach(&self) {}
+
         pub fn closed(&self) -> bool {
             self.closed.load(Ordering::SeqCst)
         }
@@ -114,7 +126,8 @@ mod platform {
         window.add(&content);
         window.show_all();
         pass_clicks_through(&window);
-        let mut context = wry::WebContext::new(Some(profile_dir()?));
+        let dir = profile_dir()?;
+        let mut context = wry::WebContext::new(Some(dir.clone()));
         let root = Arc::clone(&project.root);
         let entry = project.entry_url.clone();
         let init = crate::bridge::properties_script(&project.properties, &project.general);
@@ -131,10 +144,17 @@ mod platform {
                     window,
                     context,
                     closed,
+                    profile: super::ProfileCleanup(dir),
                 })
             }
-            Ok(Err(err)) => Err(err),
-            Err(_) => Err("webview creation panicked".to_owned()),
+            Ok(Err(err)) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                Err(err)
+            }
+            Err(_) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                Err("webview creation panicked".to_owned())
+            }
         }
     }
 
@@ -199,11 +219,13 @@ mod platform {
 
     pub struct Host {
         view: wry::WebView,
-        window: iris_backend_windows::DesktopWindow,
         /// Dropped after the view so the custom protocol stays registered.
         #[allow(dead_code)]
         context: wry::WebContext,
+        window: iris_backend_windows::DesktopWindow,
         hwnd: isize,
+        #[allow(dead_code)]
+        profile: super::ProfileCleanup,
     }
 
     impl Host {
@@ -247,23 +269,18 @@ mod platform {
             ) {
                 tracing::warn!("move webview parent: {err}");
             }
-            place_hwnd(self.hwnd, bounds);
+            // The WebView2 HWND is a child of `self.window`, so its local origin is (0, 0).
+            place_hwnd(self.hwnd, bounds.width, bounds.height);
+        }
+
+        pub fn reattach(&self) {
+            if let Err(err) = self.window.attach_desktop() {
+                tracing::warn!("workerw reattach: {err}");
+            }
         }
     }
 
     fn try_open(project: &WebProject, bounds: Bounds, software: bool) -> Result<Host, String> {
-        if software {
-            std::env::set_var(
-                "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-                "--disable-gpu --disable-gpu-compositing",
-            );
-        }
-        // WebView2 blocks autoplay unless this policy is set. Video wallpapers
-        // have no click to start them.
-        std::env::set_var(
-            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-            "--autoplay-policy=no-user-gesture-required",
-        );
         let window = iris_backend_windows::DesktopWindow::open(
             bounds.x,
             bounds.y,
@@ -275,7 +292,8 @@ mod platform {
             tracing::warn!("workerw injection: {err}");
         }
         let native = window.handle();
-        let mut context = wry::WebContext::new(Some(profile_dir()?));
+        let dir = profile_dir()?;
+        let mut context = wry::WebContext::new(Some(dir.clone()));
         let root = Arc::clone(&project.root);
         let entry = project.entry_url.clone();
         let init = crate::bridge::properties_script(&project.properties, &project.general);
@@ -298,25 +316,29 @@ mod platform {
         match built {
             Ok(Ok((view, hwnd))) => {
                 if hwnd != 0 {
-                    if let Err(err) = iris_backend_windows::embed_window(hwnd) {
-                        tracing::warn!("embed webview: {err}");
-                    }
-                    place_hwnd(hwnd, bounds);
+                    place_hwnd(hwnd, bounds.width, bounds.height);
                 }
                 Ok(Host {
                     view,
-                    window,
                     context,
+                    window,
                     hwnd,
+                    profile: super::ProfileCleanup(dir),
                 })
             }
-            Ok(Err(err)) => Err(err),
-            Err(_) => Err("webview creation panicked".to_owned()),
+            Ok(Err(err)) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                Err(err)
+            }
+            Err(_) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                Err("webview creation panicked".to_owned())
+            }
         }
     }
 
     #[allow(unsafe_code)]
-    fn place_hwnd(hwnd: isize, bounds: Bounds) {
+    fn place_hwnd(hwnd: isize, width: u32, height: u32) {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
 
@@ -324,17 +346,16 @@ mod platform {
             return;
         }
         let handle = HWND(hwnd as *mut core::ffi::c_void);
-        // SAFETY: `hwnd` is the wry child created above and still owned by the
-        // WebView. SetWindowPos does not free it. The call runs on the thread
-        // that created the window. SWP_NOZORDER keeps the WorkerW Z order.
+        // SAFETY: `hwnd` is the wry child created above inside `DesktopWindow`.
+        // Coordinates (0, 0) fill the parent `DesktopWindow`.
         let placed = unsafe {
             SetWindowPos(
                 handle,
                 HWND(std::ptr::null_mut()),
-                bounds.x,
-                bounds.y,
-                bounds.width.max(1) as i32,
-                bounds.height.max(1) as i32,
+                0,
+                0,
+                width.max(1) as i32,
+                height.max(1) as i32,
                 SWP_NOZORDER | SWP_NOACTIVATE,
             )
         };
@@ -361,6 +382,8 @@ mod platform {
         pub fn eval(&self, _script: &str) {}
 
         pub fn place(&self, _bounds: Bounds) {}
+
+        pub fn reattach(&self) {}
 
         pub fn closed(&self) -> bool {
             false
