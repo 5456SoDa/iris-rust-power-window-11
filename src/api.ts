@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   DaemonStatus,
+  ExtensionStatus,
   Inspection,
   LibraryListing,
   MonitorInfo,
@@ -74,4 +75,12 @@ export function ensureDaemon(): Promise<void> {
 
 export function importMediaUrl(url: string): Promise<ImportedMedia> {
   return invoke<ImportedMedia>("import_media_url", { url });
+}
+
+export function gnomeExtensionStatus(): Promise<ExtensionStatus> {
+  return invoke<ExtensionStatus>("gnome_extension_status");
+}
+
+export function installGnomeExtension(): Promise<ExtensionStatus> {
+  return invoke<ExtensionStatus>("install_gnome_extension");
 }
