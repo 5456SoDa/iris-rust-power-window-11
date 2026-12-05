@@ -1,6 +1,7 @@
 import type { ScaleMode } from "./types";
 
 export type ThemeMode = "light" | "dark" | "system";
+export type LibraryViewMode = "grid" | "list";
 
 export interface SavedWallpaper {
   path: string;
@@ -28,6 +29,8 @@ export interface ManagerSettings {
   playlistMinutes: number;
   playlistSeconds: number;
   shufflePlaylist: boolean;
+  sidebarCollapsed: boolean;
+  libraryViewMode: LibraryViewMode;
 }
 
 const KEY = "iris.settings.v1";
@@ -52,9 +55,15 @@ export const defaultSettings: ManagerSettings = {
   playlistMinutes: 30,
   playlistSeconds: 1800,
   shufflePlaylist: false,
+  sidebarCollapsed: false,
+  libraryViewMode: "grid",
 };
 
-export function rememberWallpaper(list: SavedWallpaper[], item: SavedWallpaper, limit: number): SavedWallpaper[] {
+export function rememberWallpaper(
+  list: SavedWallpaper[],
+  item: SavedWallpaper,
+  limit: number,
+): SavedWallpaper[] {
   const next = [item, ...list.filter((entry) => entry.path !== item.path)];
   return next.slice(0, limit);
 }
@@ -81,7 +90,7 @@ export function loadSettings(): ManagerSettings {
     const raw = localStorage.getItem(KEY);
     if (!raw) return defaultSettings;
     const parsed = JSON.parse(raw) as Partial<ManagerSettings>;
-    const next = { ...defaultSettings, ...parsed };
+    const next: ManagerSettings = { ...defaultSettings, ...parsed };
     next.favorites = Array.isArray(parsed.favorites) ? parsed.favorites : [];
     next.recent = Array.isArray(parsed.recent) ? parsed.recent : [];
     next.playlist = Array.isArray(parsed.playlist) ? parsed.playlist : [];
@@ -91,6 +100,15 @@ export function loadSettings(): ManagerSettings {
     if (!Number.isFinite(next.playlistSeconds) || next.playlistSeconds < 5) {
       next.playlistSeconds = next.playlistMinutes * 60;
     }
+    if (next.libraryViewMode !== "grid" && next.libraryViewMode !== "list") {
+      next.libraryViewMode = "grid";
+    }
+    if (!Number.isFinite(next.rate) || next.rate <= 0 || next.rate > 8) {
+      next.rate = 1;
+    }
+    if (!Number.isFinite(next.volume) || next.volume < 0 || next.volume > 1) {
+      next.volume = 1;
+    }
     return next;
   } catch {
     return defaultSettings;
@@ -98,5 +116,9 @@ export function loadSettings(): ManagerSettings {
 }
 
 export function saveSettings(settings: ManagerSettings) {
-  localStorage.setItem(KEY, JSON.stringify(settings));
+  try {
+    localStorage.setItem(KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore quota failures in restricted preview contexts.
+  }
 }
