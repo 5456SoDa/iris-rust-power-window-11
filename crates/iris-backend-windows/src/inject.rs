@@ -38,6 +38,32 @@ pub fn target_workerw(windows: &[TopLevelWindow]) -> Result<u64, Error> {
     ))
 }
 
+/// Windows 11 24H2+ hosts `SHELLDLL_DefView` and the background `WorkerW`
+/// directly as children of `Progman`. Pick the first `WorkerW` child after
+/// `SHELLDLL_DefView` (or any `WorkerW` child when `SHELLDLL_DefView` is absent).
+pub fn target_child_workerw(children: &[TopLevelWindow]) -> Option<u64> {
+    let mut past_defview = false;
+    let mut fallback = None;
+    for child in children {
+        if child.class_name == "WorkerW" {
+            if past_defview {
+                return Some(child.id);
+            }
+            if fallback.is_none() {
+                fallback = Some(child.id);
+            }
+        }
+        if child.class_name == "SHELLDLL_DefView" || child.contains_defview {
+            past_defview = true;
+        }
+    }
+    if past_defview {
+        None
+    } else {
+        fallback
+    }
+}
+
 /// Reparent `hwnd` onto the WorkerW behind the desktop icons.
 ///
 /// The web runtime passes the wry child window here. The injection is the
@@ -47,22 +73,50 @@ pub fn embed_window(hwnd: isize) -> Result<(), Error> {
     parent_under_desktop(hwnd)
 }
 
-/// Reparent `child` onto the WorkerW behind the desktop icons.
+/// Reparent `child` onto the WorkerW behind the desktop icons and adjust its
+/// position from virtual-screen coordinates into WorkerW client space.
 ///
 /// A custom shell that never creates that WorkerW returns [`Error::Desktop`].
 #[cfg(windows)]
 #[allow(unsafe_code)]
 pub fn parent_under_desktop(child: isize) -> Result<(), Error> {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowRect, SetParent, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    };
+
     let parent = find_wallpaper_workerw()?;
-    // SAFETY: `child` is an HWND created by this process and still alive.
-    // `parent` was returned by EnumWindows during this call. SetParent does
-    // not free either window. The caller keeps the child HWND until after the
-    // GPU surface that uses it has been dropped.
-    let child_hwnd = windows::Win32::Foundation::HWND(child as *mut core::ffi::c_void);
-    let parent_hwnd = windows::Win32::Foundation::HWND(parent as *mut core::ffi::c_void);
-    unsafe { windows::Win32::UI::WindowsAndMessaging::SetParent(child_hwnd, parent_hwnd) }
+    let child_hwnd = HWND(child as *mut core::ffi::c_void);
+    let parent_hwnd = HWND(parent as *mut core::ffi::c_void);
+    let mut child_rect = RECT::default();
+    let mut parent_rect = RECT::default();
+    // SAFETY: `child_hwnd` is an HWND created by this process; `parent_hwnd`
+    // is the WorkerW returned by `find_wallpaper_workerw`. `GetWindowRect`
+    // writes local stack RECTs before `SetParent` changes coordinate spaces.
+    let have_child = unsafe { GetWindowRect(child_hwnd, &mut child_rect) }.is_ok();
+    let have_parent = unsafe { GetWindowRect(parent_hwnd, &mut parent_rect) }.is_ok();
+    // SAFETY: `child_hwnd` and `parent_hwnd` are live HWNDs; SetParent does
+    // not free either window. The caller drops the wgpu surface before the
+    // child HWND is destroyed.
+    unsafe { SetParent(child_hwnd, parent_hwnd) }
         .map(|_| ())
-        .map_err(|err| Error::Win32(format!("SetParent failed: {err}")))
+        .map_err(|err| Error::Win32(format!("SetParent failed: {err}")))?;
+    if have_child && have_parent {
+        let local_x = child_rect.left.saturating_sub(parent_rect.left);
+        let local_y = child_rect.top.saturating_sub(parent_rect.top);
+        let _ = unsafe {
+            SetWindowPos(
+                child_hwnd,
+                HWND(std::ptr::null_mut()),
+                local_x,
+                local_y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        };
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -71,7 +125,7 @@ fn find_wallpaper_workerw() -> Result<isize, Error> {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, FindWindowW, SendMessageTimeoutW, SMTO_NORMAL,
+        EnumChildWindows, EnumWindows, FindWindowW, SendMessageTimeoutW, SMTO_NORMAL,
     };
 
     const PROGMAN: &[u16] = &[
@@ -94,34 +148,56 @@ fn find_wallpaper_workerw() -> Result<isize, Error> {
     let mut raw_result = 0usize;
     // SAFETY: progman is the HWND just returned. 0x052C is the undocumented
     // shell message that separates the icon host from the wallpaper host.
-    // The timeout is one second. A zero return means the shell ignored it;
-    // enumeration still runs, and a missing WorkerW becomes Error::Desktop.
     let sent: LRESULT = unsafe {
         SendMessageTimeoutW(
             progman,
             0x052C,
-            WPARAM(0),
-            LPARAM(0),
+            WPARAM(0x000D),
+            LPARAM(0x0001),
             SMTO_NORMAL,
             1_000,
             Some(&mut raw_result),
         )
     };
     if sent.0 == 0 {
-        tracing::debug!("shell separation message 0x052C returned 0");
+        let _ = unsafe {
+            SendMessageTimeoutW(
+                progman,
+                0x052C,
+                WPARAM(0),
+                LPARAM(0),
+                SMTO_NORMAL,
+                1_000,
+                Some(&mut raw_result),
+            )
+        };
     }
 
     let mut found = Vec::new();
     let pointer = &mut found as *mut Vec<TopLevelWindow> as isize;
     // SAFETY: `pointer` addresses `found`, which stays on this stack until
-    // EnumWindows returns. The callback only appends to that vec. It does not
-    // keep the pointer. EnumWindows walks top-level windows on this thread.
+    // EnumWindows returns. The callback only appends to that vec.
     let enumerated = unsafe { EnumWindows(Some(on_window), LPARAM(pointer)) };
     if let Err(err) = enumerated {
         return Err(Error::Win32(format!("EnumWindows failed: {err}")));
     }
-    let id = target_workerw(&found)?;
-    Ok(id as isize)
+    if let Ok(id) = target_workerw(&found) {
+        return Ok(id as isize);
+    }
+
+    // Windows 11 24H2+: WorkerW and SHELLDLL_DefView are children of Progman.
+    let mut children = Vec::new();
+    let child_ptr = &mut children as *mut Vec<TopLevelWindow> as isize;
+    // SAFETY: `progman` is live and `children` stays on this stack until
+    // EnumChildWindows returns.
+    let _ = unsafe { EnumChildWindows(progman, Some(on_window), LPARAM(child_ptr)) };
+    if let Some(id) = target_child_workerw(&children) {
+        return Ok(id as isize);
+    }
+
+    Err(Error::Desktop(
+        "WorkerW beneath the desktop icons was not found".to_owned(),
+    ))
 }
 
 #[cfg(windows)]
@@ -245,5 +321,22 @@ mod tests {
         let err = target_workerw(&windows).expect_err("no canvas");
         let text = err.to_string();
         assert!(text.contains("WorkerW"), "{text}");
+    }
+
+    #[test]
+    fn win11_24h2_progman_child_workerw_is_selected() {
+        let children = vec![
+            TopLevelWindow {
+                id: 10,
+                class_name: "SHELLDLL_DefView".to_owned(),
+                contains_defview: false,
+            },
+            TopLevelWindow {
+                id: 11,
+                class_name: "WorkerW".to_owned(),
+                contains_defview: false,
+            },
+        ];
+        assert_eq!(target_child_workerw(&children), Some(11));
     }
 }
