@@ -82,6 +82,14 @@ fn rec601(y: f32, u: f32, v: f32) -> vec3<f32> {
     );
 }
 
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    return select(
+        c / 12.92,
+        pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)),
+        c > vec3<f32>(0.04045),
+    );
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let mode = u32(u.padding.x + 0.5);
@@ -101,7 +109,20 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         chroma_v = textureSample(tex_v, samp, in.uv).r;
     }
     let bt709 = mode == 1u || mode == 2u;
-    let rgb = select(rec601(y, chroma_u, chroma_v), rec709(y, chroma_u, chroma_v), bt709);
+    var rgb = select(rec601(y, chroma_u, chroma_v), rec709(y, chroma_u, chroma_v), bt709);
+    if (u.padding.y > 0.5) {
+        rgb = srgb_to_linear(rgb);
+    }
     return vec4<f32>(rgb, 1.0 + in.live * 0.0);
 }
 "#;
+
+#[cfg(test)]
+mod tests {
+    use super::SHADER;
+
+    #[test]
+    fn wallpaper_shader_parses() {
+        wgpu::naga::front::wgsl::parse_str(SHADER).expect("wallpaper shader");
+    }
+}
