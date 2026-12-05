@@ -182,6 +182,7 @@ enum FrameDecision {
         fit: Fit,
         image_width: u32,
         image_height: u32,
+        keep_alive: bool,
     },
     Scene {
         delta: f32,
@@ -253,7 +254,7 @@ pub(crate) fn serve(config: iris_core::DaemonConfig) -> Result<(), Error> {
         web_broadcast: None,
         web_timer: false,
         desktop: None,
-        restore_wallpaper: std::env::var_os("IRIS_RESTORE_WALLPAPER").is_some(),
+        restore_wallpaper: config.restore_wallpaper,
         restored: false,
     };
     app.arm_policy_timer();
@@ -301,9 +302,12 @@ pub(crate) fn serve(config: iris_core::DaemonConfig) -> Result<(), Error> {
 }
 
 fn bind_listener(path: &std::path::Path) -> Result<UnixListener, Error> {
+    use std::os::unix::fs::PermissionsExt;
+
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent).map_err(|err| Error::Io(err.to_string()))?;
+            let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
         }
     }
     let listener = match UnixListener::bind(path) {
@@ -311,11 +315,29 @@ fn bind_listener(path: &std::path::Path) -> Result<UnixListener, Error> {
         Err(err)
             if err.kind() == ErrorKind::AddrInUse || err.kind() == ErrorKind::AlreadyExists =>
         {
-            std::fs::remove_file(path).map_err(|err| Error::Io(err.to_string()))?;
-            UnixListener::bind(path).map_err(|err| Error::Io(err.to_string()))?
+            match std::os::unix::net::UnixStream::connect(path) {
+                Ok(_) => {
+                    return Err(Error::Io(format!(
+                        "daemon already listening on {}",
+                        path.display()
+                    )));
+                }
+                Err(probe) if probe.kind() == ErrorKind::WouldBlock => {
+                    return Err(Error::Io(format!(
+                        "daemon already listening on {}",
+                        path.display()
+                    )));
+                }
+                Err(_) => {
+                    std::fs::remove_file(path).map_err(|err| Error::Io(err.to_string()))?;
+                    UnixListener::bind(path).map_err(|err| Error::Io(err.to_string()))?
+                }
+            }
         }
         Err(err) => return Err(Error::Io(err.to_string())),
     };
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+        .map_err(|err| Error::Io(err.to_string()))?;
     if let Err(err) = listener.set_nonblocking(true) {
         drop(listener);
         let _ = std::fs::remove_file(path);
@@ -379,6 +401,13 @@ fn materialize(
         volume: config.volume,
         rate: config.playback.rate,
     };
+    if let iris_core::WallpaperSource::Image { path } = &config.source {
+        if is_gif(path) {
+            if let Ok(player) = VideoPlayer::open(path, options) {
+                return Ok(Asset::Video(player));
+            }
+        }
+    }
     match load_wallpaper(&config.source, options)? {
         Loaded::Still(texture) => Ok(Asset::Still(std::sync::Arc::new(texture))),
         Loaded::Video(player) => Ok(Asset::Video(player)),
@@ -745,6 +774,7 @@ impl App {
         let fit = map_fit(config.scale);
         let (still, scene) = match &config.source {
             iris_core::WallpaperSource::Video { .. } => (None, None),
+            iris_core::WallpaperSource::Image { path } if is_gif(path) => (None, None),
             other => match prepare_scene(other)? {
                 Some(package) => (None, Some(std::sync::Arc::new(package))),
                 None => (Some(std::sync::Arc::new(load_source(other)?)), None),
@@ -766,6 +796,7 @@ impl App {
         if !layer_shell {
             return self.apply_desktop_background(config, &targets);
         }
+        let _ = self.clear_desktop();
         if matches!(config.target, MonitorTarget::All) {
             self.web_broadcast = None;
             self.webs.clear();
@@ -852,7 +883,7 @@ impl App {
         &mut self,
         config: WallpaperConfig,
         path: &std::path::Path,
-        _targets: &[OutputSnapshot],
+        targets: &[OutputSnapshot],
     ) -> Result<ResponseBody, Error> {
         if !crate::desktop_bg::shell_extension_ready() {
             return Err(Error::Unsupported(
@@ -865,11 +896,15 @@ impl App {
                 path.display()
             )));
         }
-        crate::desktop_bg::clear_live();
+        let _ = self.clear_desktop();
+        let slot_key = targets
+            .first()
+            .map(|target| target.connector.as_str())
+            .unwrap_or("gnome");
         let project = if is_gif(path) {
-            crate::desktop_bg::gif_project(path, &config)?
+            crate::desktop_bg::gif_project(slot_key, path, &config)?
         } else {
-            crate::desktop_bg::video_project(path, &config)?
+            crate::desktop_bg::video_project(slot_key, path, &config)?
         };
         self.web_broadcast = None;
         self.webs.clear();
@@ -942,6 +977,7 @@ impl App {
         config: WallpaperConfig,
         project: iris_web::WebProject,
     ) -> Result<ResponseBody, Error> {
+        let _ = self.clear_desktop();
         let monitors = self.web_monitors(&config.target)?;
         if matches!(config.target, MonitorTarget::All) {
             self.broadcast = None;
@@ -1139,6 +1175,7 @@ impl App {
                 pending,
             )
         };
+        let is_still = matches!(asset, Asset::Still(_));
         {
             let Some(slot) = self.slots.get_mut(&snapshot.id) else {
                 return Err(Error::InvalidTarget(format!(
@@ -1165,8 +1202,21 @@ impl App {
             slot.elapsed = 0.0;
             slot.last_present = None;
         }
-        if !pending {
+        if !pending && !is_still {
             self.queue_and_commit(layer_id);
+        } else if is_still {
+            self.prepare_viewport_only(layer_id);
+            if let Some(slot) = self.slots.get_mut(&snapshot.id) {
+                if let Asset::Still(texture) = &slot.asset {
+                    let _ = slot.renderer.draw(DrawParams {
+                        time: 0.0,
+                        delta_time: 0.0,
+                        fit: slot.fit,
+                        image_width: texture.width,
+                        image_height: texture.height,
+                    });
+                }
+            }
         }
         Ok(())
     }
@@ -1222,7 +1272,8 @@ impl App {
             self.destroy_layer(layer_id);
             return Err(err);
         }
-        {
+        let animated = !matches!(asset, Asset::Still(_));
+        if animated {
             let session = self.session_rc()?;
             let mut session = match session.try_borrow_mut() {
                 Ok(session) => session,
@@ -1573,7 +1624,7 @@ impl App {
     }
 
     fn on_geometry(&mut self, geometry: LayerGeometry) {
-        let playing = {
+        let (playing, is_still) = {
             let Some(slot) = self.slots.get_mut(&geometry.output_id) else {
                 return;
             };
@@ -1587,8 +1638,26 @@ impl App {
                 slot.message = Some(err.to_string());
                 return;
             }
-            slot.state == RunState::Playing
+            (
+                slot.state == RunState::Playing,
+                matches!(slot.asset, Asset::Still(_)),
+            )
         };
+        if is_still {
+            self.prepare_viewport_only(geometry.layer_id);
+            if let Some(slot) = self.slots.get_mut(&geometry.output_id) {
+                if let Asset::Still(texture) = &slot.asset {
+                    let _ = slot.renderer.draw(DrawParams {
+                        time: slot.elapsed,
+                        delta_time: 0.0,
+                        fit: slot.fit,
+                        image_width: texture.width,
+                        image_height: texture.height,
+                    });
+                }
+            }
+            return;
+        }
         let pending = self.frame_is_pending(geometry.layer_id).unwrap_or(true);
         if !playing || !pending {
             self.prepare_and_commit(geometry.layer_id);
@@ -1663,6 +1732,7 @@ impl App {
                                     fit,
                                     image_width,
                                     image_height,
+                                    keep_alive: true,
                                 }
                             }
                         }
@@ -1677,6 +1747,7 @@ impl App {
                                 fit,
                                 image_width,
                                 image_height,
+                                keep_alive: false,
                             }
                         }
                     }
@@ -1746,8 +1817,13 @@ impl App {
                 fit,
                 image_width,
                 image_height,
+                keep_alive,
             } => {
-                self.prepare_and_queue(layer_id);
+                if keep_alive {
+                    self.prepare_and_queue(layer_id);
+                } else {
+                    self.prepare_viewport_only(layer_id);
+                }
                 let drawn = {
                     let Some(slot) = self.slots.get_mut(&output_id) else {
                         return;
@@ -1806,6 +1882,16 @@ impl App {
         let session = self.session_rc()?;
         let session = session.try_borrow().map_err(|_| busy())?;
         Ok(session.frame_pending(layer_id)?)
+    }
+
+    fn prepare_viewport_only(&self, layer_id: u64) {
+        let Ok(session) = self.session_rc() else {
+            return;
+        };
+        let Ok(mut session) = session.try_borrow_mut() else {
+            return;
+        };
+        let _ = session.prepare_viewport(layer_id);
     }
 
     fn prepare_and_queue(&self, layer_id: u64) {
