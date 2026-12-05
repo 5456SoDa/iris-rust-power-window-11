@@ -11,7 +11,7 @@ mod error;
 mod inject;
 
 pub use error::Error;
-pub use inject::{target_workerw, TopLevelWindow};
+pub use inject::{target_child_workerw, target_workerw, TopLevelWindow};
 
 #[cfg(windows)]
 mod audio_wasapi;
@@ -27,4 +27,4 @@ pub use inject::{embed_window, parent_under_desktop};
 #[cfg(windows)]
 pub use monitors::{enumerate_monitors, DisplayMonitor};
 #[cfg(windows)]
-pub use window::{pump_messages, DesktopWindow, NativeWindow, PumpEvent};
+pub use window::{enable_dpi_awareness, pump_messages, DesktopWindow, NativeWindow, PumpEvent};
