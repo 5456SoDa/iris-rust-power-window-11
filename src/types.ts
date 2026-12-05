@@ -95,12 +95,26 @@ export interface LibraryListing {
   entries: LibraryEntry[];
 }
 
+export interface ExtensionStatus {
+  gnome: boolean;
+  installed: boolean;
+  installed_version: number | null;
+  bundled_version: number;
+  state: string;
+  state_code: number | null;
+  needs_relogin: boolean;
+  detail: string | null;
+  path: string;
+}
+
+export type PageId = "library" | "displays" | "playlist" | "import" | "settings";
+
 export function targetLabel(target: MonitorTarget): string {
   switch (target.kind) {
     case "all":
       return "All displays";
     case "primary":
-      return "Primary";
+      return "Primary display";
     case "index":
       return `Display ${target.index}`;
     case "connector":
@@ -108,19 +122,101 @@ export function targetLabel(target: MonitorTarget): string {
   }
 }
 
+export function targetKey(target: MonitorTarget): string {
+  switch (target.kind) {
+    case "all":
+      return "all";
+    case "primary":
+      return "primary";
+    case "index":
+      return `index:${target.index}`;
+    case "connector":
+      return `connector:${target.name}`;
+  }
+}
+
+export function targetsEqual(a: MonitorTarget, b: MonitorTarget): boolean {
+  return targetKey(a) === targetKey(b);
+}
+
 export function sourceFor(kind: string, path: string): WallpaperSource | null {
   if (kind === "package") return { kind: "package", path };
-  if (kind === "scene") return { kind: "scene_directory", path };
+  if (kind === "scene" || kind === "scene_directory") return { kind: "scene_directory", path };
   if (kind === "image") return { kind: "image", path };
   if (kind === "video") return { kind: "video", path };
   return null;
+}
+
+export function isPlayableKind(kind: string): boolean {
+  return sourceFor(kind, "") !== null;
+}
+
+export function kindLabel(kind: string): string {
+  switch (kind) {
+    case "package":
+      return "Package";
+    case "scene":
+    case "scene_directory":
+      return "Scene";
+    case "video":
+      return "Video";
+    case "image":
+      return "Image";
+    case "directory":
+      return "Folder";
+    default:
+      return kind;
+  }
 }
 
 export function wallpaperFor(
   connector: string,
   wallpapers: WallpaperStatus[],
 ): WallpaperStatus | undefined {
-  return wallpapers.find(
-    (row) => row.target.kind === "connector" && row.target.name === connector,
+  return (
+    wallpapers.find(
+      (row) => row.target.kind === "connector" && row.target.name === connector,
+    ) ?? wallpapers.find((row) => row.target.kind === "all")
   );
+}
+
+export function wallpaperForTarget(
+  target: MonitorTarget,
+  wallpapers: WallpaperStatus[],
+): WallpaperStatus | undefined {
+  if (target.kind === "all") {
+    return (
+      wallpapers.find((row) => row.target.kind === "all") ??
+      wallpapers.find((row) => row.state === "failed") ??
+      wallpapers[0]
+    );
+  }
+  if (target.kind === "connector") {
+    return wallpaperFor(target.name, wallpapers);
+  }
+  return wallpapers.find((row) => targetsEqual(row.target, target));
+}
+
+export function wallpaperDisplayTitle(id: string): string {
+  const clean = id.startsWith("local:") ? id.slice(6) : id;
+  const parts = clean.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] ?? clean;
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const decimals = unit >= 2 ? 1 : 0;
+  return `${value.toFixed(decimals)} ${units[unit]}`;
+}
+
+export function formatRefreshHz(millihz: number | null): string | null {
+  if (millihz == null || millihz <= 0) return null;
+  return `${Math.round(millihz / 1000)} Hz`;
 }
