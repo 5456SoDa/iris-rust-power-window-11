@@ -20,11 +20,11 @@ Wallpaper sends `clear_wallpaper` for every output. The `shutdown` IPC method
 still clears wallpaper slots and, on Linux, removes the socket file. The tray
 does not send it.
 
-The `iris-daemon` binary sets `IRIS_RESTORE_WALLPAPER` and, about 200 ms after
-the socket opens, reapplies `$XDG_STATE_HOME/iris/active-wallpaper.json` when
-that file is present. Library tests call `run_with` and do not set the
-variable, so they do not restore a wallpaper. Clear removes the file when no
-assignment remains.
+The `iris-daemon` binary sets `DaemonConfig::restore_wallpaper = true` and,
+about 200 ms after the socket opens on Linux (or at startup on Windows),
+reapplies `$XDG_STATE_HOME/iris/active-wallpaper.json` when that file is
+present. Library tests call `run_with` with `restore_wallpaper = false`, so they
+do not restore a wallpaper. Clear removes the file when no assignment remains.
 
 `packaging/iris-daemon.service` is an optional user unit for
 `graphical-session.target`. The build does not install it.
@@ -43,9 +43,11 @@ The daemon listens on `DaemonConfig::default()`.
 Anything else is stripped. An empty result becomes `user`.
 
 Linux rejects a named-pipe config before it listens. Windows rejects a Unix
-socket config. A second daemon on the same path fails at bind time. Stop the
-existing process or remove a stale socket only after you have confirmed the
-daemon is gone:
+socket config. A second daemon on the same path fails at bind time: Linux probes
+the existing socket before replacing a dead socket file and restricts directory
+permissions to `0700` and socket permissions to `0600`; Windows requires
+`first_pipe_instance(true)` when binding. Stop the existing process or remove a
+stale socket only after you have confirmed the daemon is gone:
 
 ```bash
 ss -lx | grep iris.sock
@@ -116,8 +118,9 @@ published snapshot.
 3. If the daemon was killed with a signal, delete a leftover
    `$XDG_RUNTIME_DIR/iris/iris.sock` or `/tmp/iris-$UID.sock` before starting
    again. A live process still holding the socket must be stopped first.
-4. Start the manager or `iris-daemon` again. Wallpapers are not restored.
-   Apply them again. Version 0.1.0 does not persist assignments.
+4. Start the manager or `iris-daemon` again. The last active assignment saved in
+   `$XDG_STATE_HOME/iris/active-wallpaper.json` is automatically restored on
+   startup unless Stop Wallpaper cleared it.
 
 ## Capacity
 
