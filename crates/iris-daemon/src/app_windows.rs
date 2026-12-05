@@ -9,7 +9,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use iris_backend_windows::{
-    enumerate_monitors, pump_messages, DesktopWindow, DisplayMonitor, Loopback, PumpEvent,
+    enable_dpi_awareness, enumerate_monitors, pump_messages, DesktopWindow, DisplayMonitor,
+    Loopback, PumpEvent,
 };
 use iris_core::ipc::IpcErrorBody;
 use iris_core::{
@@ -40,6 +41,7 @@ struct Slot {
     auto_paused: bool,
     elapsed: f32,
     last_present: Option<Instant>,
+    dirty: bool,
 }
 
 struct SceneAsset {
@@ -72,6 +74,7 @@ struct Pending {
 }
 
 pub(crate) fn serve(config: iris_core::DaemonConfig) -> Result<(), Error> {
+    enable_dpi_awareness();
     let name = match config.endpoint {
         IpcEndpoint::NamedPipe { name } => name,
         IpcEndpoint::Unix { path } => {
@@ -83,18 +86,25 @@ pub(crate) fn serve(config: iris_core::DaemonConfig) -> Result<(), Error> {
     };
     let pause_on_fullscreen = config.pause_on_fullscreen;
     let pause_on_game = config.pause_on_game;
+    let restore_wallpaper = config.restore_wallpaper;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_io()
         .enable_time()
         .build()
         .map_err(|err| Error::Io(err.to_string()))?;
-    runtime.block_on(serve_async(name, pause_on_fullscreen, pause_on_game))
+    runtime.block_on(serve_async(
+        name,
+        pause_on_fullscreen,
+        pause_on_game,
+        restore_wallpaper,
+    ))
 }
 
 async fn serve_async(
     name: String,
     pause_on_fullscreen: bool,
     pause_on_game: bool,
+    restore_wallpaper: bool,
 ) -> Result<(), Error> {
     let engine = AudioEngine::shared();
     let _loopback = Loopback::start(move |samples, rate| engine.push_loopback(samples, rate));
@@ -130,12 +140,25 @@ async fn serve_async(
     };
     tracing::info!("listening on {name}");
 
+    if restore_wallpaper {
+        if let Some(saved) = crate::desktop_bg::load_active() {
+            tracing::info!("restoring wallpaper {}", saved.id);
+            if let Err(err) = app.apply(saved) {
+                tracing::warn!("restore wallpaper: {err}");
+            }
+        }
+    }
+
+    let mut tick = tokio::time::interval(Duration::from_millis(16));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
     loop {
         tokio::select! {
             biased;
             accepted = listener.accept() => {
                 match accepted {
                     Ok(stream) => {
+                        clients.retain(|handle: &tokio::task::JoinHandle<()>| !handle.is_finished());
                         let tx = inbound_tx.clone();
                         clients.push(tokio::spawn(async move {
                             client_task(stream, tx).await;
@@ -162,7 +185,7 @@ async fn serve_async(
                     break;
                 }
             }
-            _ = tokio::time::sleep(Duration::from_millis(16)) => {
+            _ = tick.tick() => {
                 app.tick();
             }
         }
@@ -209,8 +232,10 @@ async fn client_task(
 
 impl App {
     fn tick(&mut self) {
-        if pump_messages() == PumpEvent::DisplayChange {
-            self.hotplug();
+        match pump_messages() {
+            PumpEvent::DisplayChange => self.hotplug(),
+            PumpEvent::ExplorerRestart => self.reattach_desktop(),
+            PumpEvent::None => {}
         }
         self.apply_context();
         let pointer = self.pointer;
@@ -224,6 +249,36 @@ impl App {
             present(slot, pointer, on_battery, telemetry);
         }
         self.pump_webs();
+    }
+
+    fn reattach_desktop(&mut self) {
+        let positions: HashMap<String, &DisplayMonitor> = self
+            .monitors
+            .iter()
+            .map(|monitor| (monitor.device_name.clone(), monitor))
+            .collect();
+        for slot in self.slots.values_mut() {
+            if let Err(err) = slot.window.attach_desktop() {
+                tracing::warn!("reattach {}: {err}", slot.device_name);
+            }
+            if let Some(monitor) = positions.get(&slot.device_name) {
+                let _ =
+                    slot.window
+                        .move_to(monitor.x, monitor.y, monitor.width_px, monitor.height_px);
+            }
+            slot.dirty = true;
+        }
+        for slot in self.webs.values_mut() {
+            slot.instance.reattach();
+            if let Some(monitor) = positions.get(&slot.connector) {
+                slot.instance.place(iris_web::Bounds {
+                    x: monitor.x,
+                    y: monitor.y,
+                    width: monitor.width_px,
+                    height: monitor.height_px,
+                });
+            }
+        }
     }
 
     fn apply_context(&mut self) {
@@ -245,6 +300,7 @@ impl App {
                     if slot.state == RunState::Paused {
                         slot.state = RunState::Playing;
                         slot.last_present = None;
+                        slot.dirty = true;
                     }
                 }
             }
@@ -332,6 +388,8 @@ impl App {
                 if let Err(err) = slot.surface.resize(monitor.width_px, monitor.height_px) {
                     slot.state = RunState::Failed;
                     slot.message = Some(err.to_string());
+                } else {
+                    slot.dirty = true;
                 }
             }
         }
@@ -470,18 +528,55 @@ impl App {
     }
 
     fn apply(&mut self, config: WallpaperConfig) -> Result<ResponseBody, Error> {
-        if let Some(project) = animated_project(&config)? {
-            let result = self.apply_web(config, project)?;
+        if is_animated_source(&config) {
+            let monitors = self.web_monitors(&config.target)?;
+            if matches!(config.target, MonitorTarget::All) {
+                self.broadcast = None;
+                self.web_broadcast = Some(config.clone());
+                self.slots.clear();
+                self.gpu = None;
+                self.webs.clear();
+            }
+            let mut failure = None;
+            for monitor in monitors {
+                match animated_project(&monitor.device_name, &config) {
+                    Ok(project) => {
+                        if let Err(err) = self.apply_web_one(&monitor, &config, &project) {
+                            tracing::warn!("web apply {}: {err}", monitor.device_name);
+                            if failure.is_none() {
+                                failure = Some(err);
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        if failure.is_none() {
+                            failure = Some(err);
+                        }
+                    }
+                }
+            }
             let note = "Playing behind the desktop icons.";
             for slot in self.webs.values_mut() {
                 if slot.state == RunState::Playing {
                     slot.message = Some(note.to_owned());
                 }
             }
-            return Ok(result);
+            return match failure {
+                Some(err) => Err(err),
+                None => {
+                    if let Err(err) = crate::desktop_bg::save_active(&config) {
+                        tracing::warn!("save wallpaper: {err}");
+                    }
+                    Ok(ResponseBody::Ack)
+                }
+            };
         }
         if let Some(project) = crate::loader::web_project(&config.source)? {
-            return self.apply_web(config, project);
+            let result = self.apply_web(config.clone(), project)?;
+            if let Err(err) = crate::desktop_bg::save_active(&config) {
+                tracing::warn!("save wallpaper: {err}");
+            }
+            return Ok(result);
         }
         let fit = map_fit(config.scale);
         let asset = load_asset(&config)?;
@@ -508,7 +603,12 @@ impl App {
         }
         match failure {
             Some(err) => Err(err),
-            None => Ok(ResponseBody::Ack),
+            None => {
+                if let Err(err) = crate::desktop_bg::save_active(&config) {
+                    tracing::warn!("save wallpaper: {err}");
+                }
+                Ok(ResponseBody::Ack)
+            }
         }
     }
 
@@ -603,16 +703,20 @@ impl App {
     }
 
     fn hotplug_web(&mut self, config: &WallpaperConfig) {
-        let project = match crate::loader::web_project(&config.source) {
-            Ok(Some(project)) => project,
-            Ok(None) => {
-                tracing::warn!("hotplug web source is no longer a web wallpaper");
-                return;
+        let project = if !is_animated_source(config) {
+            match crate::loader::web_project(&config.source) {
+                Ok(Some(project)) => Some(project),
+                Ok(None) => {
+                    tracing::warn!("hotplug web source is no longer a web wallpaper");
+                    return;
+                }
+                Err(err) => {
+                    tracing::warn!("hotplug web: {err}");
+                    return;
+                }
             }
-            Err(err) => {
-                tracing::warn!("hotplug web: {err}");
-                return;
-            }
+        } else {
+            None
         };
         let fresh: Vec<DisplayMonitor> = self
             .monitors
@@ -624,7 +728,17 @@ impl App {
             .cloned()
             .collect();
         for monitor in fresh {
-            if let Err(err) = self.apply_web_one(&monitor, config, &project) {
+            let per_monitor = match &project {
+                Some(project) => project.clone(),
+                None => match animated_project(&monitor.device_name, config) {
+                    Ok(project) => project,
+                    Err(err) => {
+                        tracing::warn!("hotplug {}: {err}", monitor.device_name);
+                        continue;
+                    }
+                },
+            };
+            if let Err(err) = self.apply_web_one(&monitor, config, &per_monitor) {
                 tracing::warn!("hotplug {}: {err}", monitor.device_name);
             }
         }
@@ -695,6 +809,7 @@ impl App {
             auto_paused: false,
             elapsed: 0.0,
             last_present: None,
+            dirty: true,
         };
         let on_battery = self.telemetry.snapshot().on_battery;
         let telemetry = crate::policy::telemetry_frame(&self.telemetry);
@@ -737,6 +852,7 @@ impl App {
         slot.primary = monitor.primary;
         slot.elapsed = 0.0;
         slot.last_present = None;
+        slot.dirty = true;
         present(slot, pointer, on_battery, telemetry);
         Ok(())
     }
@@ -764,6 +880,9 @@ impl App {
         }
         if self.slots.is_empty() {
             self.gpu = None;
+        }
+        if self.slots.is_empty() && self.webs.is_empty() {
+            crate::desktop_bg::forget_active();
         }
         Ok(ResponseBody::Ack)
     }
@@ -802,6 +921,7 @@ impl App {
                     slot.auto_paused = false;
                     slot.state = RunState::Playing;
                     slot.last_present = None;
+                    slot.dirty = true;
                 }
             }
         }
@@ -882,6 +1002,9 @@ fn present(
     if slot.state != RunState::Playing {
         return;
     }
+    if matches!(slot.asset, Asset::Still(_)) && !slot.dirty {
+        return;
+    }
     let cap = crate::policy::effective_fps(&slot.config, on_battery);
     if crate::policy::under_cap(slot.last_present, cap) {
         return;
@@ -941,6 +1064,7 @@ fn present(
             slot.elapsed = elapsed + delta;
             slot.state = RunState::Playing;
             slot.message = None;
+            slot.dirty = false;
         }
         Err(err) => {
             slot.state = RunState::Failed;
@@ -954,18 +1078,32 @@ enum Prep {
     Scene(iris_scene::Tick),
 }
 
-fn animated_project(config: &WallpaperConfig) -> Result<Option<iris_web::WebProject>, Error> {
+fn is_animated_source(config: &WallpaperConfig) -> bool {
+    match &config.source {
+        WallpaperSource::Video { .. } => true,
+        WallpaperSource::Image { path } => is_gif(path),
+        _ => false,
+    }
+}
+
+fn animated_project(
+    slot_key: &str,
+    config: &WallpaperConfig,
+) -> Result<iris_web::WebProject, Error> {
     let path = match &config.source {
         WallpaperSource::Video { path } => path.as_path(),
         WallpaperSource::Image { path } if is_gif(path) => path.as_path(),
-        _ => return Ok(None),
+        _ => {
+            return Err(Error::Load(
+                "animated_project called on non-animated source".to_owned(),
+            ));
+        }
     };
-    let project = if is_gif(path) {
-        crate::desktop_bg::gif_project(path, config)?
+    if is_gif(path) {
+        crate::desktop_bg::gif_project(slot_key, path, config)
     } else {
-        crate::desktop_bg::video_project(path, config)?
-    };
-    Ok(Some(project))
+        crate::desktop_bg::video_project(slot_key, path, config)
+    }
 }
 
 fn is_gif(path: &std::path::Path) -> bool {
