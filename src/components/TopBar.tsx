@@ -1,0 +1,174 @@
+import type { MonitorInfo, MonitorTarget, PageId, TelemetryReport } from "../types";
+import { targetKey, targetLabel, targetsEqual } from "../types";
+import { IconDisplay, IconMenu, IconPlay } from "./ui/Icons";
+import { Button } from "./ui/Primitives";
+
+interface TopBarProps {
+  page: PageId;
+  monitors: MonitorInfo[];
+  scope: MonitorTarget;
+  onChangeScope: (next: MonitorTarget) => void;
+  telemetry: TelemetryReport | null;
+  canApply: boolean;
+  applyPending: boolean;
+  onApply: () => void;
+  onOpenMobileNav: () => void;
+  onOpenDisplays: () => void;
+}
+
+const pageTitles: Record<PageId, { title: string; hint: string }> = {
+  library: { title: "Library", hint: "Local packages, scenes, videos, and images" },
+  displays: { title: "Displays & Telemetry", hint: "Output topology and compositor health" },
+  playlist: { title: "Playlist & Rotation", hint: "Automated schedule and recent queue" },
+  import: { title: "Import from URL", hint: "Download direct image or video media" },
+  settings: { title: "Settings", hint: "Playback policy, power caps, and desktop integration" },
+};
+
+export function TopBar({
+  page,
+  monitors,
+  scope,
+  onChangeScope,
+  telemetry,
+  canApply,
+  applyPending,
+  onApply,
+  onOpenMobileNav,
+  onOpenDisplays,
+}: TopBarProps) {
+  const meta = pageTitles[page];
+
+  const cpuPct = telemetry ? Math.round(telemetry.cpu * 100) : null;
+  const ramPct = telemetry ? Math.round(telemetry.ram_fraction * 100) : null;
+
+  return (
+    <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-card/85 px-4 backdrop-blur-sm lg:px-6">
+      <div className="flex min-w-0 items-center gap-3">
+        <button
+          type="button"
+          aria-label="Open navigation"
+          onClick={onOpenMobileNav}
+          className="flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-1 text-foreground hover:bg-surface-2 md:hidden"
+        >
+          <IconMenu size={17} />
+        </button>
+        <div className="min-w-0">
+          <h1 className="truncate text-base font-semibold tracking-tight text-foreground">
+            {meta.title}
+          </h1>
+          <p className="hidden truncate text-xs text-muted-foreground sm:block">
+            {meta.hint}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2.5">
+        {/* Target display quick switcher */}
+        {monitors.length <= 3 ? (
+          <div
+            role="group"
+            aria-label="Target display"
+            className="hidden items-center gap-0.5 rounded-[var(--radius-md)] border border-border bg-muted/70 p-0.5 lg:inline-flex"
+          >
+            <button
+              type="button"
+              onClick={() => onChangeScope({ kind: "all" })}
+              className={`h-7 rounded-[calc(var(--radius-md)-2px)] px-2.5 text-xs font-medium transition-colors ${
+                scope.kind === "all"
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              All displays
+            </button>
+            {monitors.map((monitor) => {
+              const target: MonitorTarget = { kind: "connector", name: monitor.connector };
+              const active = targetsEqual(scope, target);
+              return (
+                <button
+                  key={monitor.connector}
+                  type="button"
+                  onClick={() => onChangeScope(target)}
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-[calc(var(--radius-md)-2px)] px-2.5 font-mono text-xs transition-colors ${
+                    active
+                      ? "bg-card font-medium text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <span>{monitor.connector}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <label className="hidden items-center gap-1.5 text-xs text-muted-foreground lg:inline-flex">
+            <IconDisplay size={14} />
+            <select
+              aria-label="Target display"
+              value={targetKey(scope)}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                if (value === "all") {
+                  onChangeScope({ kind: "all" });
+                } else if (value.startsWith("connector:")) {
+                  onChangeScope({ kind: "connector", name: value.slice(10) });
+                }
+              }}
+              className="h-8 rounded-[var(--radius-sm)] border border-border bg-input px-2.5 font-mono text-xs text-foreground"
+            >
+              <option value="all">All displays ({monitors.length})</option>
+              {monitors.map((monitor) => (
+                <option key={monitor.connector} value={`connector:${monitor.connector}`}>
+                  {monitor.connector} · {monitor.width_px}×{monitor.height_px}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {/* Live telemetry pill linking to Displays */}
+        {telemetry ? (
+          <button
+            type="button"
+            onClick={onOpenDisplays}
+            title="View full engine telemetry & display layout"
+            className="hidden items-center gap-2.5 rounded-[var(--radius-md)] border border-border bg-surface-1 px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground xl:inline-flex"
+          >
+            <span className="tabular-nums font-medium text-foreground">
+              CPU {cpuPct}%
+            </span>
+            <span aria-hidden="true" className="text-border-strong">
+              /
+            </span>
+            <span className="tabular-nums">RAM {ramPct}%</span>
+            {telemetry.fullscreen ? (
+              <span className="inline-flex items-center gap-1 font-medium text-warning">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
+                Fullscreen
+              </span>
+            ) : telemetry.on_battery ? (
+              <span className="tabular-nums text-muted-foreground">
+                Bat {Math.round(telemetry.battery * 100)}%
+              </span>
+            ) : null}
+          </button>
+        ) : null}
+
+        {page === "library" || canApply ? (
+          <Button
+            variant="primary"
+            size="md"
+            disabled={!canApply || applyPending}
+            onClick={onApply}
+            title="Apply selected wallpaper (Ctrl/Cmd + Enter)"
+          >
+            <IconPlay size={14} />
+            <span>
+              {applyPending ? "Applying..." : `Apply to ${targetLabel(scope)}`}
+            </span>
+          </Button>
+        ) : null}
+      </div>
+    </header>
+  );
+}
