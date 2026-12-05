@@ -150,7 +150,8 @@ fn probe_windows() -> bool {
         GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GWL_STYLE, WS_POPUP,
+        GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindowVisible,
+        GWL_STYLE, WS_POPUP,
     };
 
     // SAFETY: GetForegroundWindow returns the foreground HWND for this desktop,
@@ -159,7 +160,10 @@ fn probe_windows() -> bool {
     if hwnd.is_invalid() {
         return false;
     }
-    if is_iris_window(hwnd) {
+    if unsafe { IsWindowVisible(hwnd) }.0 == 0 || unsafe { IsIconic(hwnd) }.0 != 0 {
+        return false;
+    }
+    if is_ignored_window(hwnd) {
         return false;
     }
     let mut window = windows::Win32::Foundation::RECT::default();
@@ -203,7 +207,7 @@ fn probe_windows() -> bool {
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn is_iris_window(hwnd: windows::Win32::Foundation::HWND) -> bool {
+fn is_ignored_window(hwnd: windows::Win32::Foundation::HWND) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
 
     let mut class_buf = [0u16; 64];
@@ -216,7 +220,10 @@ fn is_iris_window(hwnd: windows::Win32::Foundation::HWND) -> bool {
     }
     let end = usize::try_from(length).unwrap_or(0).min(class_buf.len());
     let name = String::from_utf16_lossy(&class_buf[..end]);
-    name == "IrisWallpaper"
+    matches!(
+        name.as_str(),
+        "IrisWallpaper" | "Progman" | "WorkerW" | "Shell_TrayWnd"
+    )
 }
 
 #[cfg(test)]
