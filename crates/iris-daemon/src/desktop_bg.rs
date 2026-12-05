@@ -40,14 +40,17 @@ struct SavedBackground {
 
 /// Play `video` on the desktop when the compositor has no layer-shell.
 ///
-/// The file is hard-linked into the cache directory. A copy is used when the
-/// wallpaper and the cache are on different filesystems.
+/// The file is hard-linked into a per-monitor cache directory. A copy is used
+/// when the wallpaper and the cache are on different filesystems.
 pub(crate) fn video_project(
+    slot_key: &str,
     video: &Path,
     config: &WallpaperConfig,
 ) -> Result<iris_web::WebProject, Error> {
+    let slot = sanitize_slot(slot_key);
     let clip = clip_name(video);
     stage_media(
+        &slot,
         video,
         clip,
         &video_page(
@@ -59,15 +62,34 @@ pub(crate) fn video_project(
             clip,
         ),
     )?;
-    let directory = video_stage_dir();
+    let directory = video_stage_dir().join(&slot);
     let root = iris_web::AssetRoot::directory(&directory)?;
     let port = video_port()?;
     Ok(iris_web::WebProject {
-        entry_url: format!("http://127.0.0.1:{port}/index.html"),
+        entry_url: format!("http://127.0.0.1:{port}/{slot}/index.html"),
         properties: serde_json::json!({}),
         general: serde_json::Value::Null,
         root: Arc::new(root),
     })
+}
+
+fn sanitize_slot(slot_key: &str) -> String {
+    let mut cleaned = String::new();
+    for ch in slot_key.chars() {
+        if cleaned.len() >= 48 {
+            break;
+        }
+        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+            cleaned.push(ch);
+        } else {
+            cleaned.push('_');
+        }
+    }
+    if cleaned.is_empty() {
+        "default".to_owned()
+    } else {
+        cleaned
+    }
 }
 
 fn video_port() -> Result<u16, Error> {
@@ -99,9 +121,14 @@ fn accept_video(listener: TcpListener, root: PathBuf) {
         let Ok(mut stream) = stream else {
             continue;
         };
-        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
-        let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(30)));
-        let _ = serve_video(&mut stream, &root);
+        let root = root.clone();
+        let _ = std::thread::Builder::new()
+            .name("iris-video-req".to_owned())
+            .spawn(move || {
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(30)));
+                let _ = serve_video(&mut stream, &root);
+            });
     }
 }
 
@@ -127,14 +154,26 @@ fn serve_video(stream: &mut TcpStream, root: &Path) -> std::io::Result<()> {
     if method != "GET" && method != "HEAD" {
         return write_status(stream, 405, "text/plain", None, b"method");
     }
-    let (file_name, mime) = match path {
-        "/index.html" | "/" => ("index.html", "text/html; charset=utf-8"),
-        "/clip.mp4" => ("clip.mp4", "video/mp4"),
-        "/clip.webm" => ("clip.webm", "video/webm"),
-        "/clip.gif" => ("clip.gif", "image/gif"),
+    let trimmed = path.trim_start_matches('/');
+    let (slot, file_part) = match trimmed.split_once('/') {
+        Some((slot, file))
+            if !slot.is_empty()
+                && slot
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') =>
+        {
+            (slot, file)
+        }
         _ => return write_status(stream, 404, "text/plain", None, b"not found"),
     };
-    let mut file = File::open(root.join(file_name))?;
+    let (file_name, mime) = match file_part {
+        "index.html" | "" => ("index.html", "text/html; charset=utf-8"),
+        "clip.mp4" => ("clip.mp4", "video/mp4"),
+        "clip.webm" => ("clip.webm", "video/webm"),
+        "clip.gif" => ("clip.gif", "image/gif"),
+        _ => return write_status(stream, 404, "text/plain", None, b"not found"),
+    };
+    let mut file = File::open(root.join(slot).join(file_name))?;
     let len = file.seek(SeekFrom::End(0))?;
     file.seek(SeekFrom::Start(0))?;
     let range = text
@@ -249,22 +288,24 @@ fn byte_range(spec: &str, len: u64) -> Option<(u64, u64)> {
 
 /// Play an animated GIF in the same desktop window used for video.
 pub(crate) fn gif_project(
+    slot_key: &str,
     gif: &Path,
     config: &WallpaperConfig,
 ) -> Result<iris_web::WebProject, Error> {
-    stage_media(gif, "clip.gif", &gif_page(config.scale))?;
-    let directory = video_stage_dir();
+    let slot = sanitize_slot(slot_key);
+    stage_media(&slot, gif, "clip.gif", &gif_page(config.scale))?;
+    let directory = video_stage_dir().join(&slot);
     let root = iris_web::AssetRoot::directory(&directory)?;
     let port = video_port()?;
     Ok(iris_web::WebProject {
-        entry_url: format!("http://127.0.0.1:{port}/index.html"),
+        entry_url: format!("http://127.0.0.1:{port}/{slot}/index.html"),
         properties: serde_json::json!({}),
         general: serde_json::Value::Null,
         root: Arc::new(root),
     })
 }
 
-fn stage_media(source: &Path, name: &str, html: &str) -> Result<(), Error> {
+fn stage_media(slot: &str, source: &Path, name: &str, html: &str) -> Result<(), Error> {
     let source = source
         .canonicalize()
         .map_err(|err| Error::Io(format!("{}: {err}", source.display())))?;
@@ -273,7 +314,7 @@ fn stage_media(source: &Path, name: &str, html: &str) -> Result<(), Error> {
     if !meta.file_type().is_file() {
         return Err(Error::Load(format!("{} is not a file", source.display())));
     }
-    let directory = video_stage_dir();
+    let directory = video_stage_dir().join(slot);
     fs::create_dir_all(&directory)
         .map_err(|err| Error::Io(format!("{}: {err}", directory.display())))?;
     for stale in ["clip.mp4", "clip.webm", "clip.gif"] {
@@ -410,7 +451,10 @@ pub(crate) fn file_uri(path: &Path) -> Result<String, Error> {
         .canonicalize()
         .map_err(|err| Error::Io(format!("{}: {err}", path.display())))?;
     let text = absolute.to_string_lossy();
-    let text = text.strip_prefix(r"\\?\").unwrap_or(&text).replace('\\', "/");
+    let text = text
+        .strip_prefix(r"\\?\")
+        .unwrap_or(&text)
+        .replace('\\', "/");
     let mut uri = String::from("file://");
     if !text.starts_with('/') {
         uri.push('/');
@@ -540,16 +584,18 @@ fn extension_stamp_ready(text: &str) -> bool {
 }
 
 fn state_dir() -> PathBuf {
-    let base = match std::env::var_os("XDG_STATE_HOME") {
-        Some(path) if !path.is_empty() => PathBuf::from(path),
-        _ => {
-            let home = std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("/tmp"));
-            home.join(".local").join("state")
-        }
-    };
-    base.join("iris")
+    if let Some(path) = std::env::var_os("XDG_STATE_HOME").filter(|path| !path.is_empty()) {
+        return PathBuf::from(path).join("iris");
+    }
+    #[cfg(windows)]
+    if let Some(path) = std::env::var_os("LOCALAPPDATA").filter(|path| !path.is_empty()) {
+        return PathBuf::from(path).join("iris").join("state");
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    home.join(".local").join("state").join("iris")
 }
 
 fn state_path() -> PathBuf {
@@ -564,48 +610,7 @@ fn live_path() -> PathBuf {
     state_dir().join("gnome-live.json")
 }
 
-#[derive(Serialize)]
-struct LiveWallpaper {
-    path: String,
-    muted: bool,
-    #[serde(rename = "loop")]
-    loop_playback: bool,
-    volume: f32,
-    rate: f32,
-}
-
-/// Tell the Shell extension which file to draw on the desktop background.
-///
-/// The extension paints the frames itself. No GTK window is created.
-pub(crate) fn publish_live(source: &Path, config: &WallpaperConfig) -> Result<(), Error> {
-    if !source.is_file() {
-        return Err(Error::Load(format!(
-            "wallpaper file is missing: {}",
-            source.display()
-        )));
-    }
-    let path = live_path();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|err| Error::Io(format!("{}: {err}", parent.display())))?;
-    }
-    let live = LiveWallpaper {
-        path: source.to_string_lossy().into_owned(),
-        muted: config.playback.muted,
-        loop_playback: config.playback.looping,
-        volume: config.volume,
-        rate: config.playback.rate,
-    };
-    let bytes = serde_json::to_vec_pretty(&live)
-        .map_err(|err| Error::Load(format!("save live wallpaper: {err}")))?;
-    let temporary = path.with_extension("json.tmp");
-    fs::write(&temporary, bytes)
-        .map_err(|err| Error::Io(format!("{}: {err}", temporary.display())))?;
-    fs::rename(&temporary, &path).map_err(|err| Error::Io(format!("{}: {err}", path.display())))?;
-    Ok(())
-}
-
-/// Stop the Shell extension's desktop video.
+/// Stop any leftover Shell extension live-wallpaper descriptor.
 pub(crate) fn clear_live() {
     let path = live_path();
     if path.is_file() {
