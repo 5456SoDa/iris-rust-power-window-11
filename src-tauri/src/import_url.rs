@@ -61,34 +61,70 @@ pub async fn import_media_url(url: String) -> Result<ImportedMedia, String> {
         "image"
     };
     let directory = import_dir()?;
-    fs::create_dir_all(&directory).map_err(|err| format!("{}: {err}", directory.display()))?;
     let stem = stem_from(final_url.path());
-    let destination = unique_path(&directory, &stem, extension);
-    let mut file =
-        File::create(&destination).map_err(|err| format!("{}: {err}", destination.display()))?;
-    let mut total = 0u64;
-    let mut response = response;
-    loop {
-        let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|err| format!("download: {err}"))?
-        else {
-            break;
-        };
-        total = total.saturating_add(chunk.len() as u64);
-        if total > MAX_BYTES {
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(4);
+    let writer_dir = directory.clone();
+    let writer = tokio::task::spawn_blocking(move || -> Result<(PathBuf, u64), String> {
+        fs::create_dir_all(&writer_dir)
+            .map_err(|err| format!("{}: {err}", writer_dir.display()))?;
+        let destination = unique_path(&writer_dir, &stem, extension);
+        let mut file = File::create(&destination)
+            .map_err(|err| format!("{}: {err}", destination.display()))?;
+        let mut written = 0u64;
+        while let Some(chunk) = rx.blocking_recv() {
+            written = written.saturating_add(chunk.len() as u64);
+            if written > MAX_BYTES {
+                drop(file);
+                let _ = fs::remove_file(&destination);
+                return Err("download: file is larger than 512 MiB".to_owned());
+            }
+            if let Err(err) = file.write_all(&chunk) {
+                drop(file);
+                let _ = fs::remove_file(&destination);
+                return Err(format!("{}: {err}", destination.display()));
+            }
+        }
+        if written == 0 {
             drop(file);
             let _ = fs::remove_file(&destination);
-            return Err("download: file is larger than 512 MiB".to_owned());
+            return Err("download: the server returned an empty file".to_owned());
         }
-        file.write_all(&chunk)
-            .map_err(|err| format!("{}: {err}", destination.display()))?;
+        Ok((destination, written))
+    });
+
+    let mut total = 0u64;
+    let mut response = response;
+    let mut stream_err: Option<String> = None;
+    loop {
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                total = total.saturating_add(chunk.len() as u64);
+                if total > MAX_BYTES {
+                    stream_err = Some("download: file is larger than 512 MiB".to_owned());
+                    break;
+                }
+                if tx.send(chunk.to_vec()).await.is_err() {
+                    break;
+                }
+            }
+            Ok(None) => break,
+            Err(err) => {
+                stream_err = Some(format!("download: {err}"));
+                break;
+            }
+        }
     }
-    if total == 0 {
-        let _ = fs::remove_file(&destination);
-        return Err("download: the server returned an empty file".to_owned());
+    drop(tx);
+    let result = writer
+        .await
+        .map_err(|err| format!("download write failed: {err}"))?;
+    if let Some(err) = stream_err {
+        if let Ok((destination, _)) = result {
+            let _ = fs::remove_file(destination);
+        }
+        return Err(err);
     }
+    let (destination, total) = result?;
     Ok(ImportedMedia {
         path: destination.display().to_string(),
         kind: kind.to_owned(),
@@ -108,9 +144,33 @@ fn validate_url(raw: &str) -> Result<reqwest::Url, String> {
         .host_str()
         .ok_or_else(|| "url: the link has no host".to_owned())?;
     let lowered = host.to_ascii_lowercase();
-    if lowered == "localhost" || lowered == "127.0.0.1" || lowered == "0.0.0.0" || lowered == "::1"
-    {
+    let bare = lowered
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(&lowered);
+    if bare == "localhost" || bare.ends_with(".localhost") || bare.ends_with(".local") {
         return Err("url: local addresses are rejected".to_owned());
+    }
+    if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
+        let disallowed = match ip {
+            std::net::IpAddr::V4(v4) => {
+                v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_multicast()
+            }
+            std::net::IpAddr::V6(v6) => {
+                v6.is_loopback()
+                    || v6.is_unspecified()
+                    || v6.is_multicast()
+                    || (v6.segments()[0] & 0xffc0) == 0xfe80
+                    || (v6.segments()[0] & 0xfe00) == 0xfc00
+            }
+        };
+        if disallowed {
+            return Err("url: local or private addresses are rejected".to_owned());
+        }
     }
     Ok(url)
 }
@@ -134,11 +194,10 @@ fn media_extension(path: &str, content_type: Option<&str>) -> Result<&'static st
         "image/png" => "png",
         "image/jpeg" => "jpg",
         "image/gif" => "gif",
-        "image/webp" => "webp",
         "image/bmp" => "bmp",
         _ => {
             return Err(
-                "url: the link is not a direct mp4, webm, mov, mkv, png, jpeg, gif, webp, or bmp file"
+                "url: the link is not a direct mp4, webm, mov, mkv, png, jpeg, gif, or bmp file"
                     .to_owned(),
             );
         }
@@ -158,7 +217,6 @@ fn path_extension(path: &str) -> Option<&'static str> {
         "png" => "png",
         "jpg" | "jpeg" => "jpg",
         "gif" => "gif",
-        "webp" => "webp",
         "bmp" => "bmp",
         _ => return None,
     })
@@ -206,6 +264,8 @@ fn unique_path(directory: &Path, stem: &str, extension: &str) -> PathBuf {
 
 fn import_dir() -> Result<PathBuf, String> {
     let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| "download: HOME is not set".to_owned())?;
     let wallpaper = home.join("Wallpaper");
