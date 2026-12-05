@@ -164,14 +164,18 @@ pub async fn set_paused_command(
 ///
 /// Archive bytes stay in this process. `Package::open` is the package reader.
 #[tauri::command]
-pub fn inspect_wallpaper_package(path: String) -> Result<Inspection, String> {
-    inspect_path(Path::new(&path))
+pub async fn inspect_wallpaper_package(path: String) -> Result<Inspection, String> {
+    tokio::task::spawn_blocking(move || inspect_path(Path::new(&path)))
+        .await
+        .map_err(|err| format!("inspect task failed: {err}"))?
 }
 
 /// List wallpaper files and scene folders in one directory.
 #[tauri::command]
-pub fn list_library(path: String) -> Result<LibraryListing, String> {
-    list_path(Path::new(&path))
+pub async fn list_library(path: String) -> Result<LibraryListing, String> {
+    tokio::task::spawn_blocking(move || list_path(Path::new(&path)))
+        .await
+        .map_err(|err| format!("list task failed: {err}"))?
 }
 
 /// One small preview for a library card. Missing when the file is not an image or is too large.
@@ -188,20 +192,24 @@ pub struct LibraryThumb {
 /// Full-size wallpapers are not sent to the window. Files over 24 MiB, and
 /// decodes that would allocate more than 32 MiB, stay as a plain card.
 #[tauri::command]
-pub fn library_thumbnails(paths: Vec<String>) -> Vec<LibraryThumb> {
+pub async fn library_thumbnails(paths: Vec<String>) -> Vec<LibraryThumb> {
     const BATCH: usize = 48;
     const FILE_CAP: u64 = 24 * 1024 * 1024;
-    paths
-        .into_iter()
-        .take(BATCH)
-        .map(|path| {
-            let preview = thumb_for(Path::new(&path), FILE_CAP);
-            LibraryThumb {
-                path,
-                preview_data_url: preview,
-            }
-        })
-        .collect()
+    tokio::task::spawn_blocking(move || {
+        paths
+            .into_iter()
+            .take(BATCH)
+            .map(|path| {
+                let preview = thumb_for(Path::new(&path), FILE_CAP);
+                LibraryThumb {
+                    path,
+                    preview_data_url: preview,
+                }
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 fn thumb_for(path: &Path, file_cap: u64) -> Option<String> {
@@ -228,7 +236,11 @@ fn decode_capped(path: &Path) -> Option<image::DynamicImage> {
 /// Folder the library should open when the user has not chosen one.
 #[tauri::command]
 pub fn default_library_path() -> String {
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+    let Some(home) = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+    else {
         return String::new();
     };
     for candidate in [
