@@ -1,121 +1,169 @@
 # Iris
 
 <p align="center">
-  <img src="src-tauri/icons/icon.png" alt="Iris app icon" width="128">
+  <img src="src-tauri/icons/icon.png" alt="Iris application icon" width="120" />
 </p>
 
-Iris is a live-wallpaper engine for Linux and Windows. A daemon presents still
-images, Wallpaper Engine packages, scenes, video, GIF, and HTML wallpapers
-behind the desktop. A Tauri manager applies them, pauses them, and reads
-system telemetry. The manager does not render.
+<p align="center">
+  <strong>Cross-platform live wallpaper engine and compositor studio for Linux and Windows.</strong><br />
+  Render Wallpaper Engine packages, interactive scenes, web wallpapers, video, GIFs, and stills behind your desktop with hardware acceleration and low idle overhead.
+</p>
 
-Version 0.1.0. Protocol version 1. Licensed under the Apache License 2.0.
-See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+<p align="center">
+  Version <code>0.1.0</code> · IPC Protocol <code>v1</code> · Licensed under <a href="LICENSE">Apache 2.0</a>
+</p>
 
-## Status
+---
 
-| Platform | Presentation | Video | Web |
-| --- | --- | --- | --- |
-| Linux (`x86_64-unknown-linux-gnu`) | Wayland layer-shell, paced by `wl_surface.frame` | VA-API, NVDEC, then software | WebKitGTK |
-| Windows (`x86_64-pc-windows-gnu`) | Borderless window on the desktop WorkerW | WebView2, behind the icons | WebView2 |
-| macOS | No backend | No backend | No backend |
+## Overview
 
-This is a desktop product for the user who starts it. It is not a multi-tenant
-service. The [security model](docs/security-model.md) states that boundary.
+Iris separates rendering from configuration using a clean, two-process desktop architecture:
 
-## Repository layout
+1. **`iris-daemon`** owns GPU rendering (`wgpu`), compositor integration, video decoding, audio-reactive FFT capture, webview hosting, power/focus policies, and wallpaper persistence across restarts.
+2. **`iris` (Tauri Desktop Studio)** provides a responsive, dual-theme management interface over local IPC. Closing the manager window keeps wallpapers running cleanly in the background; clearing an assignment stops playback immediately.
+
+Iris is strictly a local desktop application built for the user who launches it. Read [docs/security-model.md](docs/security-model.md) for IPC, file-access, and URL import boundaries.
+
+---
+
+## Key Capabilities
+
+* **Multi-Format Wallpaper Support**
+  * **Packages & Scenes**: Unpacks Wallpaper Engine `.pkg` archives (`.tex` textures, `scene.json` layered compositions, emitters, shaders) and directory-based scenes.
+  * **Video & Animated GIF**: Hardware-accelerated decoding on Linux (VA-API, NVDEC, software fallback via FFmpeg) and WebView2-backed playback behind desktop icons on Windows.
+  * **Interactive HTML / Web**: Sandboxed WebKitGTK (Linux) and WebView2 (Windows) hosting with custom `iris://` asset routing, pointer forwarding, and live telemetry/audio bridges.
+  * **Still Images**: Native composited rendering or desktop-background integration with `Fill`, `Fit`, `Stretch`, and `Center` scaling modes.
+* **Studio Control Interface**
+  * **Library & Inspector**: Browse local directories with batched thumbnails, async package previews, instant search (`/`), media-type filtering, grid/list layouts, favorites, copyable paths, drag-and-drop loading, and inline scaling, speed, volume, and audio-reactive tuning.
+  * **Multi-Monitor Topology & Telemetry**: Visual display layout matching real output aspect ratios, per-monitor target selection and pause/clear controls, plus live CPU sparklines, memory bars, network utilization, and AC/battery status.
+  * **Slideshows & Playlists**: Build multi-image slideshows with Shift-click range selection or maintain persistent rotating queues with shuffle and a live transition countdown.
+  * **Direct HTTPS Media Importer**: Fetch remote images and videos (`mp4`, `webm`, `mov`, `mkv`, `png`, `jpg`, `gif`, `bmp`, up to `512 MB`) directly into `Wallpaper/Imports` with private-IP, loopback, credential, and redirect SSRF protections.
+  * **GNOME Wayland Integration**: Built-in status diagnostics and one-click installation for the bundled `iris-wallpaper@iris` GNOME Shell extension.
+* **System & Power Awareness**
+  * Configurable active FPS caps and battery-saver frame limits.
+  * Automatic playback suspension when fullscreen applications or games are detected.
+
+---
+
+## Platform Support
+
+| Platform | Desktop Presentation | Video & GIF | Interactive Web | Audio Reactivity |
+| --- | --- | --- | --- | --- |
+| **Linux (wlroots Wayland)** | Native `zwlr_layer_shell_v1`, paced by `wl_surface.frame` | FFmpeg (VA-API, NVDEC, software) | WebKitGTK | PipeWire / ALSA FFT via `cpal` |
+| **Linux (GNOME Wayland)** | GSettings (`picture-uri`) for stills; `iris-wallpaper@iris` extension for animated media | FFmpeg piped cleanly to Shell source | WebKitGTK via extension host | PipeWire / ALSA FFT via `cpal` |
+| **Windows 10 / 11 (`x86_64`)** | Borderless host window attached to desktop `Progman` / `WorkerW` (`Per-Monitor V2` DPI + `TaskbarCreated` recovery) | WebView2 behind desktop icons | WebView2 | WASAPI loopback FFT |
+| **macOS** | Not implemented | Not implemented | Not implemented | Not implemented |
+
+---
+
+## Architecture & Repository Layout
 
 ```text
-crates/iris-core              JSON-RPC, framing, logging
-crates/iris-pkg               .pkg, .tex, scene.json, project.json
-crates/iris-render            wgpu 23 surfaces and shaders
-crates/iris-backend-wayland   layer-shell session
-crates/iris-backend-windows   WorkerW, monitors, WASAPI
-crates/iris-video             FFmpeg decode (Linux)
-crates/iris-scene             layers, particles, FFT
-crates/iris-telemetry         CPU, memory, network, battery, fullscreen
-crates/iris-web               wry webview and iris:// assets
-crates/iris-daemon            IPC server and frame loop
-src-tauri                     tray, supervisor, IPC client
-src                           React manager
-docs                          operator and contributor documentation
+crates/
+  iris-core/              JSON-RPC 2.0 framing, config types, transport, logging
+  iris-pkg/               .pkg archive reader, .tex texture decoder, scene/project JSON
+  iris-render/            wgpu 23 rendering surface, pipelines, and WGSL shaders
+  iris-backend-wayland/   Wayland wlroots layer-shell output lifecycle
+  iris-backend-windows/   Windows WorkerW injection, monitor enumeration, WASAPI loopback
+  iris-video/             Hardware/software FFmpeg video decoding & audio buffering (Linux)
+  iris-scene/             2D/particle/shader scene runtime and FFT analyzer
+  iris-telemetry/         CPU, per-core load, memory, network, battery, and fullscreen/game probes
+  iris-web/               wry webview lifecycle, custom protocol assets, JS telemetry bridge
+  iris-daemon/            IPC daemon, frame scheduler, per-monitor state, desktop integration
+
+src-tauri/                Tauri v2 host, tray controls, daemon supervisor, URL importer, GNOME helper
+src/                      React 19 + TypeScript + Tailwind CSS v4 desktop studio frontend
+gnome-extension/          Bundled GNOME Shell extension (iris-wallpaper@iris)
+docs/                     Architecture, building, IPC, platform notes, operations, security
+.github/workflows/        Automated Linux & Windows release binary workflows
 ```
 
-## Run
+---
 
-Install the libraries in [docs/building.md](docs/building.md), then:
+## Getting Started
+
+### Prerequisites
+
+Install Rust (`1.80+`), Bun (`1.x+`), and the platform native dependencies (GTK3, WebKitGTK 4.1, Wayland, ALSA, and FFmpeg development headers on Linux) documented in [docs/building.md](docs/building.md).
+
+### Install & Run in Development
+
+1. Install frontend dependencies:
+
+   ```bash
+   bun install
+   ```
+
+2. Run the desktop studio (automatically builds the frontend and supervises `iris-daemon` if built/available):
+
+   ```bash
+   bun run tauri dev
+   ```
+
+3. Optionally run the engine daemon manually in another terminal:
+
+   ```bash
+   cargo run -p iris-daemon --bin iris-daemon
+   ```
+
+> **GNOME Wayland Users:** Because GNOME Shell does not expose `zwlr_layer_shell_v1`, animated video/GIF wallpapers rely on the bundled `iris-wallpaper@iris` extension. Open **Settings -> GNOME Shell Wayland integration** inside Iris to install or update it with one click, then log out and back in if prompted. See [Guide.md](Guide.md) and [docs/platforms.md](docs/platforms.md) for details.
+
+---
+
+## IPC & Local Transport
+
+Messages between the Tauri manager (or external tooling) and `iris-daemon` use length-prefixed JSON-RPC 2.0 (`u32` little-endian header, capped at `16 MiB` per frame):
+
+* **Linux Socket**: `$XDG_RUNTIME_DIR/iris/iris.sock` (`0700` parent directory, `0600` socket) or `/tmp/iris-$UID.sock` fallback.
+* **Windows Named Pipe**: `\\.\pipe\iris-ipc-{user}` using `first_pipe_instance`.
+* **Core Methods**: `ping`, `list_monitors`, `get_status`, `apply_wallpaper`, `pause`, `resume`, `clear`, `set_pointer`, `get_telemetry`, `shutdown`.
+
+See [docs/ipc.md](docs/ipc.md) for full request/response schemas.
+
+---
+
+## Verification & Releases
+
+### Local Checks
+
+Run frontend and Rust verification commands individually:
 
 ```bash
-bun install
-cargo run -p iris-daemon --bin iris-daemon
-```
-
-In another shell:
-
-```bash
-bun run tauri dev
-```
-
-The manager starts a daemon itself when the socket or pipe is down. Closing
-the window hides it. Quit Manager leaves the daemon running. Stop Wallpaper
-clears the assignment.
-
-On GNOME, which has no `zwlr_layer_shell_v1`, a still image uses the desktop
-background setting. Video and GIF wait for the `iris-wallpaper@iris` Shell
-extension described in [docs/platforms.md](docs/platforms.md). Iris does not
-open a borderless window in place of that extension.
-
-Linux listens on `$XDG_RUNTIME_DIR/iris/iris.sock`, or `/tmp/iris-$UID.sock`
-when `XDG_RUNTIME_DIR` is unset. Windows listens on `\\.\pipe\iris-ipc-{user}`.
-Details, limits, and recovery are in [docs/operations.md](docs/operations.md).
-
-## Release binaries
-
-Pushing a `v*` tag runs [`.github/workflows/binaries.yml`](.github/workflows/binaries.yml).
-It builds `iris` and `iris-daemon` for Linux x86_64 and Windows x86_64 and
-attaches them to the GitHub release. macOS is not built. Details are in
-[docs/building.md](docs/building.md).
-
-## Verify
-
-Run one Cargo command at a time:
-
-```bash
+bun run build
 cargo fmt --all -- --check
 cargo test --offline --lib
+cargo test --offline -p iris --lib
 cargo check --workspace --offline
 cargo check --workspace --target x86_64-pc-windows-gnu --offline
 ```
 
-`cargo test` covers the engine crates. It does not launch a webview or a
-compositor. `cargo test --workspace` also builds the Tauri shell.
+`cargo test` exercises the core engine crates without opening a GUI window or requiring a live Wayland/Windows compositor; `cargo test -p iris --lib` covers the Tauri command and client tests.
+
+### Automated Releases
+
+Pushing a version tag (`v*`) triggers [`.github/workflows/binaries.yml`](.github/workflows/binaries.yml), which builds release artifacts for Linux (`x86_64`) and Windows (`x86_64`) including `iris-daemon` sidecars and attaches them to the GitHub Release.
+
+---
 
 ## Documentation
 
-| Document | Read it when you need to |
+| Document | Purpose |
 | --- | --- |
-| [Architecture](docs/architecture.md) | See which process owns the GPU, the socket, and the UI |
-| [Building](docs/building.md) | Install toolchains and native libraries |
-| [Operations](docs/operations.md) | Start, stop, and recover a daemon |
-| [IPC](docs/ipc.md) | Call the daemon or extend the protocol |
-| [Platforms](docs/platforms.md) | Compare Linux and Windows behavior |
-| [Formats](docs/formats.md) | Know how a directory, package, video, or HTML wallpaper is chosen |
-| [Security model](docs/security-model.md) | See what the file and IPC boundaries guarantee |
-| [Testing](docs/testing.md) | Run the suite and add a test that does not open GTK |
-| [Contributing](CONTRIBUTING.md) | Prepare a patch |
-| [Security policy](SECURITY.md) | Report a vulnerability in private |
-| [Code of conduct](CODE_OF_CONDUCT.md) | See how the project handles conduct reports |
-| [llms.txt](llms.txt) | Curated map of these docs for agents and answer engines |
+| [Guide.md](Guide.md) | User walkthrough, display setup, and GNOME Wayland guide |
+| [docs/architecture.md](docs/architecture.md) | Process boundaries across daemon, renderer, webview, and Tauri UI |
+| [docs/building.md](docs/building.md) | Toolchains, system libraries, and cross-compilation instructions |
+| [docs/operations.md](docs/operations.md) | Daemon startup, recovery, persistence, and troubleshooting |
+| [docs/platforms.md](docs/platforms.md) | Linux Wayland/GNOME vs. Windows WorkerW behavior |
+| [docs/formats.md](docs/formats.md) | Asset detection rules for packages, scenes, videos, GIFs, and images |
+| [docs/ipc.md](docs/ipc.md) | Length-prefixed JSON-RPC 2.0 specification |
+| [docs/security-model.md](docs/security-model.md) | Threat model, IPC permissions, URL validation, and sandboxing |
+| [docs/testing.md](docs/testing.md) | Test strategy and headless verification notes |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Patch workflow and coding standards |
+| [SECURITY.md](SECURITY.md) | Private vulnerability disclosure process |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community standards |
 
-## Protocol at a glance
-
-Messages are JSON-RPC 2.0 with a little-endian `u32` length prefix. Frames
-larger than 16 MiB are rejected before the body is read. Methods include
-`ping`, `list_monitors`, `apply_wallpaper`, `pause`, `resume`, `set_pointer`,
-`get_telemetry`, and `shutdown`. The full table is [docs/ipc.md](docs/ipc.md).
+---
 
 ## License
 
-Iris source is under the [Apache License, Version 2.0](LICENSE). Dependencies
-keep their own licenses, as recorded in `Cargo.lock` and `bun.lock`.
-Contributions are accepted under the same license. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Iris is distributed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution notices. Third-party crate and npm package licenses are recorded in `Cargo.lock` and `bun.lock`.
