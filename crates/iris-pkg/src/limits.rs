@@ -20,3 +20,6 @@ pub(crate) const MAX_MIPMAP_COUNT: u32 = 32;
 
 /// Most animation frames in a `TEXS` block.
 pub(crate) const MAX_FRAME_COUNT: u32 = 10_000;
+
+/// Largest `.pkg` archive we will read into memory (1 GiB).
+pub(crate) const MAX_PACKAGE_BYTES: u64 = 1024 * 1024 * 1024;
