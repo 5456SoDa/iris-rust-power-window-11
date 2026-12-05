@@ -1,159 +1,459 @@
-import type { ManagerSettings, ThemeMode } from "../settings";
-import type { ScaleMode } from "../types";
+import { useCallback, useEffect, useState } from "react";
+import {
+  defaultLibraryPath,
+  errorText,
+  gnomeExtensionStatus,
+  installGnomeExtension,
+} from "../api";
+import {
+  defaultSettings,
+  type ManagerSettings,
+  type ThemeMode,
+} from "../settings";
+import type { ExtensionStatus, ScaleMode } from "../types";
+import { IconCheckCircle, IconRefresh } from "./ui/Icons";
+import { Badge, Button, SegmentedControl, Switch } from "./ui/Primitives";
 
 interface SettingsPanelProps {
   settings: ManagerSettings;
   onChange: (next: ManagerSettings) => void;
+  onNotify: (tone: "success" | "error" | "info", title: string, detail?: string) => void;
 }
 
-export function SettingsPanel({ settings, onChange }: SettingsPanelProps) {
+const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
+
+const SCALE_OPTIONS: { value: ScaleMode; label: string }[] = [
+  { value: "fill", label: "Fill" },
+  { value: "fit", label: "Fit" },
+  { value: "stretch", label: "Stretch" },
+  { value: "center", label: "Center" },
+];
+
+const FPS_PRESETS = [
+  { label: "Uncapped", value: "" },
+  { label: "30", value: "30" },
+  { label: "60", value: "60" },
+  { label: "120", value: "120" },
+  { label: "144", value: "144" },
+];
+
+const BATTERY_PRESETS = [
+  { label: "15 fps", value: "15" },
+  { label: "24 fps", value: "24" },
+  { label: "30 fps", value: "30" },
+  { label: "Same", value: "" },
+];
+
+export function SettingsPanel({ settings, onChange, onNotify }: SettingsPanelProps) {
+  const [pathDraft, setPathDraft] = useState(settings.libraryPath);
+  const [extStatus, setExtStatus] = useState<ExtensionStatus | null>(null);
+  const [extBusy, setExtBusy] = useState(false);
+  const [extError, setExtError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPathDraft(settings.libraryPath);
+  }, [settings.libraryPath]);
+
+  const refreshExtension = useCallback(async () => {
+    setExtError(null);
+    try {
+      const status = await gnomeExtensionStatus();
+      setExtStatus(status);
+    } catch (err) {
+      setExtError(errorText(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshExtension();
+  }, [refreshExtension]);
+
+  async function onInstallExtension() {
+    setExtBusy(true);
+    setExtError(null);
+    try {
+      const status = await installGnomeExtension();
+      setExtStatus(status);
+      onNotify(
+        "success",
+        "GNOME Shell extension updated",
+        status.needs_relogin
+          ? "Log out and back in so GNOME loads the updated extension."
+          : `Extension state: ${status.state}`,
+      );
+    } catch (err) {
+      const msg = errorText(err);
+      setExtError(msg);
+      onNotify("error", "Extension installation failed", msg);
+    } finally {
+      setExtBusy(false);
+    }
+  }
+
   function patch(partial: Partial<ManagerSettings>) {
     onChange({ ...settings, ...partial });
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          These options are stored on this computer and sent with every Apply.
-        </p>
-      </header>
-
-      <section className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-sm">
-        <h2 className="text-sm font-semibold">Appearance</h2>
-        <label className="block text-sm">
-          Theme
-          <select
-            className="mt-1 w-full rounded-md border border-border bg-input px-3 py-2"
+    <div className="mx-auto max-w-4xl space-y-6 pb-6">
+      {/* Appearance & Workspace */}
+      <section className="rounded-[var(--radius-lg)] border border-border bg-card p-6 shadow-(--shadow-card)">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-foreground">Appearance & Workspace</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Visual polarity and default local folder opened at launch.
+            </p>
+          </div>
+          <SegmentedControl
+            ariaLabel="Color theme"
+            options={THEME_OPTIONS}
             value={settings.theme}
-            onChange={(event) => patch({ theme: event.currentTarget.value as ThemeMode })}
-          >
-            <option value="system">Match system</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </label>
-        <label className="block text-sm">
-          Library folder
-          <input
-            className="mt-1 w-full rounded-md border border-border bg-input px-3 py-2 font-mono text-xs"
-            value={settings.libraryPath}
-            placeholder="/home/you/Wallpaper"
-            onChange={(event) => patch({ libraryPath: event.currentTarget.value })}
+            onChange={(theme) => patch({ theme })}
           />
-        </label>
+        </div>
+
+        <div className="mt-5 border-t border-border pt-4">
+          <label htmlFor="settings-library-path" className="block text-xs font-medium text-muted-foreground">
+            Default library directory
+          </label>
+          <div className="mt-1.5 flex flex-wrap gap-2">
+            <input
+              id="settings-library-path"
+              value={pathDraft}
+              placeholder="Leave empty for system default wallpaper folder"
+              onChange={(event) => setPathDraft(event.currentTarget.value)}
+              spellCheck={false}
+              className="h-9 min-w-[240px] flex-1 rounded-[var(--radius-sm)] border border-border bg-input px-3 font-mono text-xs text-foreground"
+            />
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => {
+                patch({ libraryPath: pathDraft.trim() });
+                onNotify("success", "Default library folder saved");
+              }}
+            >
+              Save path
+            </Button>
+            <Button
+              variant="outline"
+              size="md"
+              onClick={async () => {
+                try {
+                  const def = await defaultLibraryPath();
+                  setPathDraft(def);
+                  patch({ libraryPath: def });
+                  onNotify("info", "Restored system library folder", def);
+                } catch (err) {
+                  onNotify("error", "Could not query default folder", errorText(err));
+                }
+              }}
+            >
+              Detect default
+            </Button>
+          </div>
+        </div>
       </section>
 
-      <section className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-sm">
-        <h2 className="text-sm font-semibold">Playback</h2>
-        <label className="block text-sm">
-          Scale
-          <select
-            className="mt-1 w-full rounded-md border border-border bg-input px-3 py-2"
-            value={settings.scale}
-            onChange={(event) => patch({ scale: event.currentTarget.value as ScaleMode })}
-          >
-            <option value="fill">Fill</option>
-            <option value="fit">Fit</option>
-            <option value="stretch">Stretch</option>
-            <option value="center">Center</option>
-          </select>
-        </label>
-        <label className="block text-sm">
-          Playback rate ({settings.rate.toFixed(2)}×)
-          <input
-            className="mt-2 w-full"
-            type="range"
-            min={0.25}
-            max={2}
-            step={0.05}
-            value={settings.rate}
-            onChange={(event) => patch({ rate: Number(event.currentTarget.value) })}
-          />
-        </label>
-        <label className="block text-sm">
-          Volume ({Math.round(settings.volume * 100)}%)
-          <input
-            className="mt-2 w-full"
-            type="range"
-            min={0}
-            max={1}
-            step={0.01}
-            value={settings.volume}
-            onChange={(event) => patch({ volume: Number(event.currentTarget.value) })}
-          />
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+      {/* Playback & Audio Defaults */}
+      <section className="space-y-5 rounded-[var(--radius-lg)] border border-border bg-card p-6 shadow-(--shadow-card)">
+        <div>
+          <h2 className="text-base font-semibold text-foreground">Playback defaults</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Applied whenever a wallpaper is sent to the compositor daemon.
+          </p>
+        </div>
+
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div>
+            <p className="mb-1.5 text-xs font-medium text-muted-foreground">Default scaling</p>
+            <SegmentedControl
+              ariaLabel="Default scale mode"
+              options={SCALE_OPTIONS}
+              value={settings.scale}
+              onChange={(scale) => patch({ scale })}
+              size="md"
+            />
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between text-xs">
+              <span className="font-medium text-muted-foreground">Playback rate</span>
+              <span className="tabular-nums font-mono font-medium text-foreground">
+                {settings.rate}×
+              </span>
+            </div>
+            <input
+              type="range"
+              aria-label="Default playback speed"
+              min={0.25}
+              max={2}
+              step={0.25}
+              value={Math.min(2, Math.max(0.25, settings.rate))}
+              onChange={(event) => patch({ rate: Number(event.currentTarget.value) })}
+              className="w-full accent-primary"
+            />
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between text-xs">
+              <span className="font-medium text-muted-foreground">Master volume</span>
+              <span className="tabular-nums font-mono font-medium text-foreground">
+                {settings.muted ? "Muted" : `${Math.round(settings.volume * 100)}%`}
+              </span>
+            </div>
+            <input
+              type="range"
+              aria-label="Default audio volume"
+              min={0}
+              max={1}
+              step={0.05}
+              disabled={settings.muted}
+              value={settings.volume}
+              onChange={(event) => patch({ volume: Number(event.currentTarget.value) })}
+              className="w-full accent-primary disabled:opacity-40"
+            />
+          </div>
+        </div>
+
+        <div className="divide-y divide-border border-t border-border pt-2">
+          <Switch
+            label="Loop videos and animations"
+            description="Restart media automatically when playback reaches the end"
             checked={settings.looping}
-            onChange={(event) => patch({ looping: event.currentTarget.checked })}
+            onChange={(looping) => patch({ looping })}
           />
-          Loop video and scenes
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+          <Switch
+            label="Mute wallpaper audio"
+            description="Silence embedded video or scene audio tracks"
             checked={settings.muted}
-            onChange={(event) => patch({ muted: event.currentTarget.checked })}
+            onChange={(muted) => patch({ muted })}
           />
-          Mute audio
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+          <Switch
+            label="Audio reactive spectrum (FFT)"
+            description="Stream live system audio frequency bands to supported scenes"
             checked={settings.audioReactive}
-            onChange={(event) => patch({ audioReactive: event.currentTarget.checked })}
+            onChange={(audioReactive) => patch({ audioReactive })}
           />
-          Audio-reactive scenes and web wallpapers
-        </label>
+        </div>
       </section>
 
-      <section className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-sm">
-        <h2 className="text-sm font-semibold">Power and focus</h2>
-        <label className="block text-sm">
-          FPS cap
-          <input
-            className="mt-1 w-full rounded-md border border-border bg-input px-3 py-2"
-            inputMode="numeric"
-            placeholder="Display rate"
-            value={settings.fpsCap}
-            onChange={(event) => patch({ fpsCap: event.currentTarget.value })}
-          />
-        </label>
-        <label className="block text-sm">
-          Battery FPS
-          <input
-            className="mt-1 w-full rounded-md border border-border bg-input px-3 py-2"
-            inputMode="numeric"
-            value={settings.batteryFps}
-            onChange={(event) => patch({ batteryFps: event.currentTarget.value })}
-          />
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+      {/* Performance & Power Guardrails */}
+      <section className="space-y-5 rounded-[var(--radius-lg)] border border-border bg-card p-6 shadow-(--shadow-card)">
+        <div>
+          <h2 className="text-base font-semibold text-foreground">Performance & power policy</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Control GPU frame pacing and automatic suspension during fullscreen or gaming sessions.
+          </p>
+        </div>
+
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div>
+            <label htmlFor="settings-fps-cap" className="block text-xs font-medium text-muted-foreground">
+              Frame rate cap (1–1000 or empty for uncapped)
+            </label>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <input
+                id="settings-fps-cap"
+                inputMode="numeric"
+                value={settings.fpsCap}
+                placeholder="Uncapped"
+                onChange={(event) => patch({ fpsCap: event.currentTarget.value })}
+                className="h-8 w-24 rounded-[var(--radius-sm)] border border-border bg-input px-2.5 tabular-nums font-mono text-xs text-foreground"
+              />
+              {FPS_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => patch({ fpsCap: preset.value })}
+                  className={`h-8 rounded-[var(--radius-sm)] border px-2.5 tabular-nums text-xs font-medium transition-colors ${
+                    settings.fpsCap === preset.value
+                      ? "border-primary bg-primary-tint text-primary"
+                      : "border-border bg-surface-1 text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="settings-battery-fps" className="block text-xs font-medium text-muted-foreground">
+              Battery saver FPS cap
+            </label>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <input
+                id="settings-battery-fps"
+                inputMode="numeric"
+                value={settings.batteryFps}
+                placeholder="Same"
+                onChange={(event) => patch({ batteryFps: event.currentTarget.value })}
+                className="h-8 w-24 rounded-[var(--radius-sm)] border border-border bg-input px-2.5 tabular-nums font-mono text-xs text-foreground"
+              />
+              {BATTERY_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => patch({ batteryFps: preset.value })}
+                  className={`h-8 rounded-[var(--radius-sm)] border px-2.5 tabular-nums text-xs font-medium transition-colors ${
+                    settings.batteryFps === preset.value
+                      ? "border-primary bg-primary-tint text-primary"
+                      : "border-border bg-surface-1 text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="divide-y divide-border border-t border-border pt-2">
+          <Switch
+            label="Pause when fullscreen window is active"
+            description="Suspend wallpaper rendering while watching fullscreen video or presentations"
             checked={settings.pauseOnFullscreen}
-            onChange={(event) => patch({ pauseOnFullscreen: event.currentTarget.checked })}
+            onChange={(pauseOnFullscreen) => patch({ pauseOnFullscreen })}
           />
-          Pause while another window is fullscreen
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+          <Switch
+            label="Pause when game process is detected"
+            description="Automatically yield GPU and CPU resources when a game launches"
             checked={settings.pauseOnGame}
-            onChange={(event) => patch({ pauseOnGame: event.currentTarget.checked })}
+            onChange={(pauseOnGame) => patch({ pauseOnGame })}
           />
-          Pause while a game is in front
-        </label>
+        </div>
       </section>
 
-      <section className="space-y-2 rounded-xl border border-border bg-card p-5 text-sm shadow-sm">
-        <h2 className="text-sm font-semibold">Shortcuts</h2>
-        <p className="text-muted-foreground">Ctrl or Command Enter sets the selected wallpaper.</p>
-        <p className="text-muted-foreground">Ctrl or Command Right Arrow plays the next playlist wallpaper.</p>
+      {/* GNOME Shell Wayland Extension Integration */}
+      <section className="space-y-4 rounded-[var(--radius-lg)] border border-border bg-card p-6 shadow-(--shadow-card)">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-foreground">
+              GNOME Shell Wayland integration
+            </h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Required on GNOME Wayland to anchor Iris wallpapers cleanly behind desktop icons and
+              workspaces.
+            </p>
+          </div>
+          {extStatus ? (
+            <Badge
+              tone={
+                !extStatus.gnome
+                  ? "neutral"
+                  : extStatus.state === "ACTIVE"
+                    ? "success"
+                    : extStatus.installed
+                      ? "warning"
+                      : "danger"
+              }
+              dot={extStatus.gnome}
+            >
+              {extStatus.gnome ? extStatus.state : "Not running GNOME"}
+            </Badge>
+          ) : null}
+        </div>
+
+        {extError ? (
+          <p className="text-xs text-destructive">{extError}</p>
+        ) : extStatus ? (
+          <div className="space-y-3 rounded-[var(--radius-md)] border border-border bg-surface-2/60 p-4 text-xs">
+            <div className="grid gap-2 sm:grid-cols-3">
+              <div>
+                <span className="text-muted-foreground">Installed version</span>
+                <p className="mt-0.5 tabular-nums font-mono font-medium text-foreground">
+                  {extStatus.installed_version !== null
+                    ? `v${extStatus.installed_version}`
+                    : "Not installed"}
+                </p>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Bundled version</span>
+                <p className="mt-0.5 tabular-nums font-mono font-medium text-foreground">
+                  v{extStatus.bundled_version}
+                </p>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Status</span>
+                <p className="mt-0.5 font-medium text-foreground">
+                  {extStatus.needs_relogin
+                    ? "Re-login required to activate"
+                    : extStatus.installed
+                      ? extStatus.state
+                      : "Missing"}
+                </p>
+              </div>
+            </div>
+
+            <p className="break-all font-mono text-[11px] text-muted-foreground">
+              {extStatus.path}
+            </p>
+            {extStatus.detail ? (
+              <p className="text-muted-foreground">{extStatus.detail}</p>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">Checking extension status...</p>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={extBusy}
+            onClick={() => void onInstallExtension()}
+          >
+            <IconCheckCircle size={14} />
+            <span>
+              {extBusy
+                ? "Installing..."
+                : extStatus?.installed
+                  ? "Reinstall / Update extension"
+                  : "Install GNOME extension"}
+            </span>
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={extBusy}
+            onClick={() => void refreshExtension()}
+          >
+            <IconRefresh size={13} />
+            <span>Refresh status</span>
+          </Button>
+        </div>
       </section>
+
+      {/* Reset footer */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-card/70 px-6 py-4">
+        <div>
+          <p className="text-sm font-medium text-foreground">Reset local preferences</p>
+          <p className="text-xs text-muted-foreground">
+            Restores theme, scaling, and power settings while preserving your favorites and playlist.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            onChange({
+              ...defaultSettings,
+              favorites: settings.favorites,
+              recent: settings.recent,
+              playlist: settings.playlist,
+            });
+            onNotify("info", "Preferences reset to studio defaults");
+          }}
+        >
+          Reset preferences
+        </Button>
+      </div>
     </div>
   );
 }
