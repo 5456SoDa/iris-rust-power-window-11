@@ -55,10 +55,13 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Build the daemon
-        run: cargo build --release -p iris-daemon --bin iris-daemon
+        run: |
+          cargo build --release -p iris-daemon --bin iris-daemon
+          mkdir -p src-tauri/binaries
+          cp target/release/iris-daemon src-tauri/binaries/iris-daemon-x86_64-unknown-linux-gnu
 
       - name: Build the manager
-        run: bun run tauri build --bundles deb
+        run: bun run tauri build --bundles deb --config '{"bundle":{"externalBin":["binaries/iris-daemon"]}}'
 
       - name: Upload Linux binaries
         uses: actions/upload-artifact@v4
@@ -91,10 +94,14 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Build the daemon
-        run: cargo build --release -p iris-daemon --bin iris-daemon
+        shell: bash
+        run: |
+          cargo build --release -p iris-daemon --bin iris-daemon
+          mkdir -p src-tauri/binaries
+          cp target/release/iris-daemon.exe src-tauri/binaries/iris-daemon-x86_64-pc-windows-msvc.exe
 
       - name: Build the manager
-        run: bun run tauri build --bundles nsis
+        run: bun run tauri build --bundles nsis --config '{"bundle":{"externalBin":["binaries/iris-daemon"]}}'
 
       - name: Upload Windows binaries
         uses: actions/upload-artifact@v4
