@@ -85,6 +85,8 @@ struct State {
     error: Option<String>,
     info: Option<VideoInfo>,
     pcm: VecDeque<f32>,
+    audio_frac: f32,
+    audio_last: [f32; 2],
     volume: f32,
     rate: f32,
     channels: u16,
@@ -124,6 +126,8 @@ impl VideoPlayer {
                 error: None,
                 info: None,
                 pcm: VecDeque::new(),
+                audio_frac: 0.0,
+                audio_last: [0.0, 0.0],
                 volume: options.volume.clamp(0.0, 1.0),
                 rate: if options.rate.is_finite() && options.rate > 0.0 {
                     options.rate
@@ -349,26 +353,37 @@ fn start_audio(shared: &Arc<Shared>, muted: bool) -> Result<Option<cpal::Stream>
 }
 
 fn fill_audio(output: &mut [f32], shared: &Shared) {
-    let mut state = lock(shared);
+    let Ok(mut state) = shared.state.try_lock() else {
+        output.fill(0.0);
+        return;
+    };
+    if state.paused {
+        output.fill(0.0);
+        return;
+    }
     let channels = usize::from(state.channels.max(1));
     let volume = state.volume;
-    let rate = state.rate;
-    let mut skip = 0.0f32;
+    let rate = if state.rate.is_finite() && state.rate > 0.0 {
+        state.rate
+    } else {
+        1.0
+    };
     for frame in output.chunks_mut(channels) {
-        if state.pcm.len() < 2 {
-            for sample in frame.iter_mut() {
-                *sample = 0.0;
-            }
-            continue;
+        state.audio_frac += rate;
+        let mut advanced = false;
+        while state.audio_frac >= 1.0 && state.pcm.len() >= 2 {
+            let left = state.pcm.pop_front().unwrap_or(0.0);
+            let right = state.pcm.pop_front().unwrap_or(0.0);
+            state.audio_last = [left, right];
+            state.audio_frac -= 1.0;
+            advanced = true;
         }
-        let left = state.pcm.pop_front().unwrap_or(0.0) * volume;
-        let right = state.pcm.pop_front().unwrap_or(0.0) * volume;
-        skip += (rate - 1.0).max(0.0);
-        while skip >= 1.0 && state.pcm.len() >= 2 {
-            state.pcm.pop_front();
-            state.pcm.pop_front();
-            skip -= 1.0;
+        if !advanced && state.pcm.len() < 2 {
+            state.audio_frac = state.audio_frac.min(1.0);
+            state.audio_last = [0.0, 0.0];
         }
+        let left = state.audio_last[0] * volume;
+        let right = state.audio_last[1] * volume;
         if channels == 1 {
             frame[0] = (left + right) * 0.5;
         } else {
@@ -508,6 +523,12 @@ fn decode_file(path: &Path, options: PlaybackOptions, shared: &Shared) -> Result
                 decoder.flush();
                 if let Some(audio_decoder) = audio_decoder.as_mut() {
                     audio_decoder.flush();
+                }
+                {
+                    let mut state = lock(shared);
+                    state.pcm.clear();
+                    state.audio_frac = 0.0;
+                    state.audio_last = [0.0, 0.0];
                 }
             }
             Err(err) => {
