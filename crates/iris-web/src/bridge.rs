@@ -39,17 +39,12 @@ pub fn audio_script(bands16: &[f32; 16], bands64: &[f32; 64]) -> Option<String> 
     Some(script)
 }
 
-/// User properties, then `{ telemetry: snapshot }`, then the general block.
-pub fn telemetry_script(
-    snapshot: &TelemetrySnapshot,
-    properties: &Value,
-    general: &Value,
-) -> Option<String> {
-    let properties = serde_json::to_string(properties).ok()?;
+/// Telemetry snapshot push (`{ telemetry: snapshot }`). User and general properties
+/// are injected once on load via `properties_script`.
+pub fn telemetry_script(snapshot: &TelemetrySnapshot) -> Option<String> {
     let snapshot = serde_json::to_string(snapshot).ok()?;
-    let general = serde_json::to_string(general).ok()?;
     Some(format!(
-        "(function(){{var props={properties};var snapshot={snapshot};var general={general};var listener=window.wallpaperPropertyListener;if(!listener){{return;}}if(typeof listener.applyUserProperties===\"function\"){{listener.applyUserProperties(props);listener.applyUserProperties({{telemetry:snapshot}});}}if(general!==null&&typeof listener.applyGeneralProperties===\"function\"){{listener.applyGeneralProperties(general);}}}})();"
+        "(function(){{var snapshot={snapshot};var listener=window.wallpaperPropertyListener;if(!listener||typeof listener.applyUserProperties!==\"function\"){{return;}}listener.applyUserProperties({{telemetry:snapshot}});}})();"
     ))
 }
 
@@ -118,10 +113,12 @@ mod tests {
         let snapshot = TelemetrySnapshot::default();
         let properties = serde_json::json!({"scheme": {"type": "color", "value": "1 0 0"}});
         let general = serde_json::json!({"properties": properties});
-        let telemetry = telemetry_script(&snapshot, &properties, &general).expect("telemetry");
+        let telemetry = telemetry_script(&snapshot).expect("telemetry");
         assert!(telemetry.contains("applyUserProperties"));
         assert!(telemetry.contains("telemetry"));
-        assert!(telemetry.contains("applyGeneralProperties"));
+        let props = properties_script(&properties, &general).expect("properties");
+        assert!(props.contains("applyUserProperties"));
+        assert!(props.contains("applyGeneralProperties"));
 
         let pointer = pointer_script(12.0, 40.0).expect("pointer");
         assert!(pointer.contains("pointermove"));
