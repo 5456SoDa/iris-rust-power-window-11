@@ -24,21 +24,28 @@ is in that group. A still image is applied with `gsettings` on
 the values saved in `$XDG_STATE_HOME/iris/desktop-background.json`.
 
 Video and GIF are not opened as a borderless window. The daemon stages the
-file and creates a GTK surface titled `IrisWallpaper:x,y,w,h` only after the
-Shell extension `gnome-extension/iris-wallpaper@iris` has written
-`background-group-1` to `$XDG_STATE_HOME/iris/shell-extension`. The extension
-moves that surface into the Shell background group, behind other windows.
-Shell imports an extension once per login, so a newly installed copy stays
-idle until the next login. Until the stamp file exists, apply returns
-unsupported and does not create a window. Scenes still need layer-shell.
+file in a per-monitor directory and creates a GTK surface titled
+`IrisWallpaper:x,y,w,h` only after the Shell extension
+`gnome-extension/iris-wallpaper@iris` has written `clone-background-3` to
+`$XDG_STATE_HOME/iris/shell-extension`. The extension clones that surface onto
+the Shell background actor, behind other windows. Shell imports an extension
+once per login, so a newly installed copy stays idle until the next login. Until
+the stamp file exists, apply returns unsupported and does not create a window.
+Scenes still need layer-shell.
+
+On `zwlr_layer_shell_v1` compositors (Sway, Hyprland, KDE), animated `.gif`
+files are routed through `iris-video` (FFmpeg) so they animate on the GPU
+layer, falling back to a still image if FFmpeg cannot open the file.
 
 An HTML wallpaper (`type: web`) still opens a GTK webview. On Wayland the
 desktop type hint is advisory and the compositor chooses the position.
 
-On Windows, video and GIF are staged for WebView2 and that view is reparented
-onto the WorkerW behind the desktop icons. A shell that never creates the
-WorkerW logs an injection warning. The window then stays borderless.
-`embed_window` reports the same miss for a webview child.
+On Windows, video and GIF are staged per monitor for WebView2 and hosted inside
+a `DesktopWindow` reparented onto the `WorkerW` behind the desktop icons
+(supporting both top-level `WorkerW` and Windows 11 24H2+ child-of-`Progman`
+layouts, with Per-Monitor V2 DPI awareness and `TaskbarCreated` re-attachment on
+Explorer restart). A shell that never creates the WorkerW logs an injection
+warning and leaves the window borderless.
 
 ## Linux present loop
 
