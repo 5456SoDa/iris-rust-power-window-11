@@ -36,15 +36,34 @@ const CLASS_NAME: &[u16] = &[
 ];
 
 static DISPLAY_CHANGED: AtomicBool = AtomicBool::new(false);
+static EXPLORER_RESTARTED: AtomicBool = AtomicBool::new(false);
 static CLASS_INSTANCE: OnceLock<isize> = OnceLock::new();
+static TASKBAR_CREATED_MSG: OnceLock<u32> = OnceLock::new();
+
+/// Enable Per-Monitor V2 DPI awareness for the daemon process.
+#[allow(unsafe_code)]
+pub fn enable_dpi_awareness() {
+    use windows::Win32::UI::HiDpi::{
+        SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::SetProcessDPIAware;
+
+    // SAFETY: Process-wide DPI awareness setup called once before creating windows.
+    if unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }.is_err()
+    {
+        let _ = unsafe { SetProcessDPIAware() };
+    }
+}
 
 /// What the last pump observed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PumpEvent {
     /// The queue had no display-change message.
     None,
-    /// A top-level window received `WM_DISPLAYCHANGE`.
+    /// A top-level window received `WM_DISPLAYCHANGE` or `WM_DPICHANGED`.
     DisplayChange,
+    /// Explorer restarted (`TaskbarCreated`).
+    ExplorerRestart,
 }
 
 /// Copy of an HWND the renderer can turn into a wgpu surface.
@@ -93,12 +112,31 @@ impl DesktopWindow {
     }
 
     /// Move and resize without activating the window.
+    ///
+    /// Coordinates are virtual-screen pixels and are translated to parent client
+    /// space when the window is reparented under `WorkerW`.
     #[allow(unsafe_code)]
     pub fn move_to(&self, x: i32, y: i32, width: u32, height: u32) -> Result<(), Error> {
-        use windows::Win32::Foundation::HWND;
-        use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
+        use windows::Win32::Foundation::{HWND, RECT};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetParent, GetWindowRect, SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER,
+        };
 
         let hwnd = HWND(self.hwnd as *mut core::ffi::c_void);
+        let mut target_x = x;
+        let mut target_y = y;
+        // SAFETY: `hwnd` is alive on this thread. If `GetParent` returns a
+        // parent WorkerW, `GetWindowRect` gives its virtual-screen origin so
+        // `SetWindowPos` places the child on the intended monitor.
+        if let Ok(parent) = unsafe { GetParent(hwnd) } {
+            if !parent.is_invalid() {
+                let mut parent_rect = RECT::default();
+                if unsafe { GetWindowRect(parent, &mut parent_rect) }.is_ok() {
+                    target_x = x.saturating_sub(parent_rect.left);
+                    target_y = y.saturating_sub(parent_rect.top);
+                }
+            }
+        }
         // SAFETY: `hwnd` is the window this value created and has not destroyed.
         // The call runs on the creating thread. SWP_NOZORDER keeps the shell
         // Z order after WorkerW reparenting. The size is at least one pixel.
@@ -106,8 +144,8 @@ impl DesktopWindow {
             SetWindowPos(
                 hwnd,
                 HWND(std::ptr::null_mut()),
-                x,
-                y,
+                target_x,
+                target_y,
                 width.max(1) as i32,
                 height.max(1) as i32,
                 SWP_NOZORDER | SWP_NOACTIVATE,
@@ -180,7 +218,9 @@ pub fn pump_messages() -> PumpEvent {
             let _ = DispatchMessageW(std::ptr::addr_of!(message));
         }
     }
-    if DISPLAY_CHANGED.swap(false, Ordering::Relaxed) {
+    if EXPLORER_RESTARTED.swap(false, Ordering::Relaxed) {
+        PumpEvent::ExplorerRestart
+    } else if DISPLAY_CHANGED.swap(false, Ordering::Relaxed) {
         PumpEvent::DisplayChange
     } else {
         PumpEvent::None
@@ -245,11 +285,33 @@ fn register_class() -> Result<isize, Error> {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{GetLastError, ERROR_CLASS_ALREADY_EXISTS, HINSTANCE};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::UI::WindowsAndMessaging::{RegisterClassExW, WNDCLASSEXW};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        RegisterClassExW, RegisterWindowMessageW, WNDCLASSEXW,
+    };
 
     if let Some(instance) = CLASS_INSTANCE.get() {
         return Ok(*instance);
     }
+    const TASKBAR_CREATED: &[u16] = &[
+        b'T' as u16,
+        b'a' as u16,
+        b's' as u16,
+        b'k' as u16,
+        b'b' as u16,
+        b'a' as u16,
+        b'r' as u16,
+        b'C' as u16,
+        b'r' as u16,
+        b'e' as u16,
+        b'a' as u16,
+        b't' as u16,
+        b'e' as u16,
+        b'd' as u16,
+        0,
+    ];
+    // SAFETY: static null-terminated UTF-16 message name.
+    let taskbar_msg = unsafe { RegisterWindowMessageW(PCWSTR(TASKBAR_CREATED.as_ptr())) };
+    let _ = TASKBAR_CREATED_MSG.set(taskbar_msg);
     // SAFETY: a null module name returns the HMODULE of the calling executable.
     // That handle stays valid for the process and is not freed here.
     let module = unsafe { GetModuleHandleW(PCWSTR::null()) }
@@ -304,10 +366,16 @@ unsafe extern "system" fn wnd_proc(
     wparam: windows::Win32::Foundation::WPARAM,
     lparam: windows::Win32::Foundation::LPARAM,
 ) -> windows::Win32::Foundation::LRESULT {
-    use windows::Win32::UI::WindowsAndMessaging::{DefWindowProcW, WM_DISPLAYCHANGE};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DefWindowProcW, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    };
 
-    if msg == WM_DISPLAYCHANGE {
+    if msg == WM_DISPLAYCHANGE || msg == WM_DPICHANGED {
         DISPLAY_CHANGED.store(true, Ordering::Relaxed);
+    } else if let Some(&taskbar_msg) = TASKBAR_CREATED_MSG.get() {
+        if taskbar_msg != 0 && msg == taskbar_msg {
+            EXPLORER_RESTARTED.store(true, Ordering::Relaxed);
+        }
     }
     // SAFETY: the system is dispatching `hwnd` on the thread that created it.
     // The parameters are the message from that queue. DefWindowProcW does not
