@@ -448,7 +448,14 @@ impl WallpaperSurface {
             delta_time: params.delta_time,
             mouse: self.pointer,
             resolution: [self.config.width as f32, self.config.height as f32],
-            padding: [self.color_mode, 0.0],
+            padding: [
+                self.color_mode,
+                if self.config.format.is_srgb() {
+                    1.0
+                } else {
+                    0.0
+                },
+            ],
             mvp: placed.mvp,
             uv_scale: placed.uv_scale,
             uv_offset: placed.uv_offset,
