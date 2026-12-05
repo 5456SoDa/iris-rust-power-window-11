@@ -3,6 +3,7 @@
 
 mod client;
 mod commands;
+mod gnome;
 mod import_url;
 mod supervisor;
 
@@ -38,6 +39,8 @@ pub fn run() {
             commands::ensure_daemon,
             commands::set_pointer_command,
             commands::get_telemetry_command,
+            gnome::gnome_extension_status,
+            gnome::install_gnome_extension,
             import_url::import_media_url,
         ])
         .setup(move |app| {
