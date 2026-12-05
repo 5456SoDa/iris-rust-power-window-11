@@ -74,7 +74,27 @@ fn capture_loop(
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
         .ok()
         .map_err(|err| Error::Audio(format!("CoInitializeEx failed: {err}")))?;
-    let run = capture_after_init(stop, on_samples);
+    let run = loop {
+        match capture_after_init(stop, on_samples) {
+            Ok(()) => break Ok(()),
+            Err(err) => {
+                if stop.load(Ordering::Relaxed) {
+                    break Ok(());
+                }
+                tracing::warn!("wasapi loopback: {err}; retrying");
+                for _ in 0..10 {
+                    if stop.load(Ordering::Relaxed) {
+                        return {
+                            // SAFETY: pairs with the successful CoInitializeEx on this thread.
+                            unsafe { CoUninitialize() };
+                            Ok(())
+                        };
+                    }
+                    thread::sleep(Duration::from_millis(100));
+                }
+            }
+        }
+    };
     // SAFETY: pairs with the successful CoInitializeEx on this thread.
     unsafe { CoUninitialize() };
     run
@@ -246,23 +266,22 @@ fn read_packet(
 
 fn mono_from(bytes: &[u8], frames: u32, layout: &Layout) -> Vec<f32> {
     let channels = usize::from(layout.channels.max(1));
+    let block = usize::from(layout.block.max(1));
     let mut mono = Vec::with_capacity(frames as usize);
-    if layout.float && layout.bits == 32 {
-        let samples: Vec<f32> = bytes
-            .chunks_exact(4)
-            .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
-            .collect();
-        for frame in samples.chunks(channels) {
-            let sum: f32 = frame.iter().copied().sum();
+    if layout.float && layout.bits == 32 && block >= channels * 4 {
+        for frame in bytes.chunks_exact(block).take(frames as usize) {
+            let mut sum = 0.0f32;
+            for ch in frame.chunks_exact(4).take(channels) {
+                sum += f32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]);
+            }
             mono.push(sum / channels as f32);
         }
-    } else if layout.pcm && layout.bits == 16 {
-        let samples: Vec<f32> = bytes
-            .chunks_exact(2)
-            .map(|chunk| i16::from_le_bytes([chunk[0], chunk[1]]) as f32 / 32768.0)
-            .collect();
-        for frame in samples.chunks(channels) {
-            let sum: f32 = frame.iter().copied().sum();
+    } else if layout.pcm && layout.bits == 16 && block >= channels * 2 {
+        for frame in bytes.chunks_exact(block).take(frames as usize) {
+            let mut sum = 0.0f32;
+            for ch in frame.chunks_exact(2).take(channels) {
+                sum += i16::from_le_bytes([ch[0], ch[1]]) as f32 / 32768.0;
+            }
             mono.push(sum / channels as f32);
         }
     }
