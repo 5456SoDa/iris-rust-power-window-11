@@ -69,6 +69,17 @@ impl Package {
     /// Read an archive from disk and parse it.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
         let path = path.as_ref();
+        let meta = std::fs::metadata(path).map_err(|source| Error::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        if meta.len() > limits::MAX_PACKAGE_BYTES {
+            return Err(Error::Limit {
+                context: "pkg file size",
+                value: meta.len(),
+                limit: limits::MAX_PACKAGE_BYTES,
+            });
+        }
         let bytes = std::fs::read(path).map_err(|source| Error::Io {
             path: path.to_path_buf(),
             source,
