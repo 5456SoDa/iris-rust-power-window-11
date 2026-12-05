@@ -23,7 +23,8 @@ use iris_core::{init_logging, DaemonConfig};
 
 /// Load the default config, start logging, and serve until shutdown.
 pub fn run() -> Result<(), Error> {
-    let config = DaemonConfig::default();
+    let mut config = DaemonConfig::default();
+    config.restore_wallpaper = true;
     init_logging(&config.log)?;
     run_with(config)
 }
