@@ -12,29 +12,22 @@ export function useWallpaper() {
     try {
       await action();
     } catch (err) {
-      const message = errorText(err);
-      setError(message);
-      throw new Error(message);
+      const text = errorText(err);
+      setError(text);
+      throw err;
     } finally {
       setPending(false);
     }
   }, []);
 
-  const apply = useCallback(
-    (target: MonitorTarget, config: WallpaperConfig) =>
+  return {
+    pending,
+    error,
+    clearError: () => setError(null),
+    apply: (target: MonitorTarget, config: WallpaperConfig) =>
       run(() => applyWallpaper(target, config)),
-    [run],
-  );
-
-  const clear = useCallback(
-    (target: MonitorTarget) => run(() => clearWallpaper(target)),
-    [run],
-  );
-
-  const pause = useCallback(
-    (target: MonitorTarget, paused: boolean) => run(() => setPaused(target, paused)),
-    [run],
-  );
-
-  return { pending, error, apply, clear, pause };
+    clear: (target: MonitorTarget) => run(() => clearWallpaper(target)),
+    pause: (target: MonitorTarget, paused: boolean) =>
+      run(() => setPaused(target, paused)),
+  };
 }
