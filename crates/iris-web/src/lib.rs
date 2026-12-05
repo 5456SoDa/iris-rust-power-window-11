@@ -38,8 +38,6 @@ pub struct Bounds {
 /// One web wallpaper. A failed webview stays here with [`Self::launched`] false.
 pub struct WebWallpaperInstance {
     host: Option<host::Host>,
-    properties: serde_json::Value,
-    general: serde_json::Value,
     launched: bool,
     warning: Option<String>,
     paused: bool,
@@ -60,16 +58,12 @@ impl WebWallpaperInstance {
     /// software-raster retry, is reported through [`Self::warning`] and does
     /// not panic.
     pub fn open(project: WebProject, bounds: Bounds, launch: bool) -> Self {
-        let properties = project.properties.clone();
-        let general = project.general.clone();
         if !launch {
-            return Self::inert(properties, general, None);
+            return Self::inert(None);
         }
         match host::open(&project, bounds) {
             Ok(host) => Self {
                 host: Some(host),
-                properties,
-                general,
                 launched: true,
                 warning: None,
                 paused: false,
@@ -80,7 +74,7 @@ impl WebWallpaperInstance {
             },
             Err(err) => {
                 tracing::warn!("web wallpaper stayed unloaded: {err}");
-                Self::inert(properties, general, Some(err))
+                Self::inert(Some(err))
             }
         }
     }
@@ -107,6 +101,13 @@ impl WebWallpaperInstance {
         }
     }
 
+    /// Re-parent the desktop host after a shell restart (Windows WorkerW).
+    pub fn reattach(&mut self) {
+        if let Some(host) = &self.host {
+            host.reattach();
+        }
+    }
+
     /// Inject the 16- and 64-band spectra. The listener receives the 64-band array.
     ///
     /// Calls closer than 16 ms are dropped so the page stays in the 30–60 fps band.
@@ -129,7 +130,7 @@ impl WebWallpaperInstance {
         self.flush_pointer();
     }
 
-    /// Push project properties and `{ telemetry: snapshot }`.
+    /// Push `{ telemetry: snapshot }`.
     pub fn push_telemetry(&mut self, snapshot: &iris_telemetry::TelemetrySnapshot) {
         if !self.live() {
             return;
@@ -140,8 +141,7 @@ impl WebWallpaperInstance {
                 return;
             }
         }
-        let Some(script) = bridge::telemetry_script(snapshot, &self.properties, &self.general)
-        else {
+        let Some(script) = bridge::telemetry_script(snapshot) else {
             return;
         };
         self.eval(&script);
@@ -197,15 +197,9 @@ impl WebWallpaperInstance {
         }
     }
 
-    fn inert(
-        properties: serde_json::Value,
-        general: serde_json::Value,
-        warning: Option<String>,
-    ) -> Self {
+    fn inert(warning: Option<String>) -> Self {
         Self {
             host: None,
-            properties,
-            general,
             launched: false,
             warning,
             paused: false,
