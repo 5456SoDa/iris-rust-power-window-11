@@ -1,5 +1,4 @@
 import Clutter from 'gi://Clutter';
-import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
@@ -19,14 +18,7 @@ function isWallpaperWindow(win) {
 }
 
 function trace(line) {
-    try {
-        const file = Gio.File.new_for_path('/tmp/iris-extension.log');
-        const stream = file.append_to(Gio.FileCreateFlags.NONE, null);
-        stream.write_all(`${new Date().toISOString()} ${line}\n`, null);
-        stream.close(null);
-    } catch (error) {
-        log(`Iris wallpaper: ${error}`);
-    }
+    console.debug(`Iris wallpaper: ${line}`);
 }
 
 function rendererFor(monitor) {
@@ -182,13 +174,17 @@ export default class IrisWallpaperExtension extends Extension {
     _park(win) {
         try {
             const index = win.get_monitor?.() ?? 0;
-            const monitor = Main.layoutManager.monitors[index] ?? Main.layoutManager.primaryMonitor;
+            const monitors = Main.layoutManager.monitors ?? [];
+            const monitor = monitors[index] ?? Main.layoutManager.primaryMonitor;
             if (!monitor)
                 return;
+            let maxY = monitor.y + monitor.height;
+            for (const item of monitors)
+                maxY = Math.max(maxY, item.y + item.height);
             win.move_resize_frame(
                 false,
                 monitor.x,
-                monitor.y + monitor.height + 80,
+                maxY + 80,
                 monitor.width,
                 monitor.height);
             if (typeof win.lower === 'function')
