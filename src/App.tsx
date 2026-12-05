@@ -1,14 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { errorText, fetchTelemetry, setPointer } from "./api";
-import { ControlBar } from "./components/ControlBar";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { errorText, inspectPackage, setPointer } from "./api";
 import { DisplaySelector } from "./components/DisplaySelector";
+import { DropOverlay } from "./components/DropOverlay";
 import { ImportLink } from "./components/ImportLink";
+import { InspectorPanel } from "./components/InspectorPanel";
 import { LibraryView } from "./components/LibraryView";
-import { PreviewCard } from "./components/PreviewCard";
-import { SettingsPanel } from "./components/SettingsPanel";
-import { useMonitors } from "./hooks/useMonitors";
-import { useWallpaper } from "./hooks/useWallpaper";
+import { NowPlayingBar } from "./components/NowPlayingBar";
 import { PlaylistPanel } from "./components/PlaylistPanel";
+import { SettingsPanel } from "./components/SettingsPanel";
+import { ShortcutsModal } from "./components/ShortcutsModal";
+import { Sidebar } from "./components/Sidebar";
+import { ToastStack } from "./components/ToastStack";
+import { TopBar } from "./components/TopBar";
+import { Button, ErrorBanner } from "./components/ui/Primitives";
+import { useDaemon } from "./hooks/useDaemon";
+import { useToasts } from "./hooks/useToasts";
+import { useWallpaper } from "./hooks/useWallpaper";
 import {
   loadSettings,
   nextPlaylistIndex,
@@ -17,11 +24,15 @@ import {
   toggleSaved,
   type ManagerSettings,
   type SavedWallpaper,
+  type ThemeMode,
 } from "./settings";
-import type { Inspection, MonitorTarget, WallpaperConfig } from "./types";
-import { sourceFor, targetLabel } from "./types";
-
-type Page = "library" | "playlist" | "displays" | "import" | "settings";
+import type { Inspection, MonitorTarget, PageId, WallpaperConfig } from "./types";
+import {
+  isPlayableKind,
+  sourceFor,
+  targetLabel,
+  wallpaperForTarget,
+} from "./types";
 
 function parseOptionalFps(value: string, label: string): number | null {
   const trimmed = value.trim();
@@ -33,27 +44,31 @@ function parseOptionalFps(value: string, label: string): number | null {
   return parsed;
 }
 
-const pages: { id: Page; label: string }[] = [
-  { id: "library", label: "Library" },
-  { id: "playlist", label: "Playlist" },
-  { id: "displays", label: "Displays" },
-  { id: "import", label: "Import" },
-  { id: "settings", label: "Settings" },
-];
+function savedFromInspection(item: { path: string; kind: string; title: string }): SavedWallpaper {
+  return { path: item.path, kind: item.kind, title: item.title || item.path };
+}
 
 function App() {
-  const monitors = useMonitors();
+  const daemon = useDaemon();
   const wallpaper = useWallpaper();
-  const [page, setPage] = useState<Page>("library");
+  const toasts = useToasts();
+
+  const [page, setPage] = useState<PageId>("library");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
   const [settings, setSettings] = useState<ManagerSettings>(() => loadSettings());
   const [scope, setScope] = useState<MonitorTarget>({ kind: "all" });
   const [inspection, setInspection] = useState<Inspection | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [countdownSeconds, setCountdownSeconds] = useState<number | null>(null);
+
   const pointerAt = useRef(0);
-  const [telemetry, setTelemetry] = useState("");
   const playlistIndex = useRef(0);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
 
   useEffect(() => {
     saveSettings(settings);
@@ -76,111 +91,92 @@ function App() {
     return () => query.removeEventListener("change", apply);
   }, [settings.theme]);
 
-  useEffect(() => {
-    let stop = false;
-    const tick = () => {
-      fetchTelemetry()
-        .then((row) => {
-          if (stop) return;
-          const cpu = Math.round(row.cpu * 100);
-          const ram = Math.round(row.ram_fraction * 100);
-          const power = row.on_battery ? "Battery" : row.charging ? "Charging" : "AC";
-          const focus = row.fullscreen ? " · Fullscreen" : "";
-          setTelemetry(`CPU ${cpu}% · RAM ${ram}% · ${power}${focus}`);
-        })
-        .catch(() => {
-          if (!stop) setTelemetry("");
-        });
-    };
-    tick();
-    const id = window.setInterval(tick, 1000);
-    return () => {
-      stop = true;
-      window.clearInterval(id);
-    };
+  const updateSettings = useCallback((partial: Partial<ManagerSettings>) => {
+    setSettings((current) => ({ ...current, ...partial }));
   }, []);
 
-  const onInspect = useCallback((next: Inspection) => {
-    setInspection(next);
-    setFormError(null);
+  const cycleTheme = useCallback(() => {
+    const order: ThemeMode[] = ["system", "light", "dark"];
+    setSettings((current) => {
+      const idx = order.indexOf(current.theme);
+      const next = order[(idx + 1) % order.length] ?? "system";
+      return { ...current, theme: next };
+    });
   }, []);
 
-  const screenCount = monitors.monitors.length;
-  const status = monitors.error
-    ? monitors.error
-    : monitors.running
-      ? screenCount === 1
-        ? "Daemon running · 1 display"
-        : `Daemon running · ${screenCount} displays`
-      : "Daemon offline";
+  const applySaved = useCallback(
+    async (
+      item: SavedWallpaper,
+      target: MonitorTarget = scopeRef.current,
+      active: ManagerSettings = settingsRef.current,
+    ) => {
+      const source = sourceFor(item.kind, item.path);
+      if (!source) {
+        toasts.push("error", "Unsupported asset", "This entry cannot be applied as a wallpaper.");
+        return;
+      }
 
-  async function runControl(action: () => Promise<void>) {
-    try {
-      await action();
-      await monitors.refresh();
-    } catch {
-      // useWallpaper keeps the message.
-    }
-  }
+      let fps: number | null;
+      let battery: number | null;
+      try {
+        fps = parseOptionalFps(active.fpsCap, "FPS cap");
+        battery = parseOptionalFps(active.batteryFps, "Battery FPS");
+      } catch (err) {
+        toasts.push("error", "Invalid frame cap", errorText(err));
+        return;
+      }
 
-  function savedFromInspection(item: { path: string; kind: string; title: string }): SavedWallpaper {
-    return { path: item.path, kind: item.kind, title: item.title || item.path };
-  }
+      const config: WallpaperConfig = {
+        id: `local:${item.path}`,
+        source,
+        target,
+        playback: { rate: active.rate, looping: active.looping, muted: active.muted },
+        audio_reactive: active.audioReactive,
+        volume: active.volume,
+        fps_cap: fps,
+        scale: active.scale,
+        pause_on_fullscreen: active.pauseOnFullscreen,
+        pause_on_game: active.pauseOnGame,
+        battery_fps: battery,
+      };
 
-  async function applySaved(item: SavedWallpaper, active = settingsRef.current) {
-    const source = sourceFor(item.kind, item.path);
-    if (!source) {
-      setFormError("That wallpaper type cannot be applied.");
-      return;
-    }
-    let fps: number | null;
-    let battery: number | null;
-    try {
-      fps = parseOptionalFps(active.fpsCap, "FPS cap");
-      battery = parseOptionalFps(active.batteryFps, "Battery FPS");
-    } catch (err) {
-      setFormError(errorText(err));
-      return;
-    }
-    setFormError(null);
-    const config: WallpaperConfig = {
-      id: `local:${item.path}`,
-      source,
-      target: scope,
-      playback: { rate: active.rate, looping: active.looping, muted: active.muted },
-      audio_reactive: active.audioReactive,
-      volume: active.volume,
-      fps_cap: fps,
-      scale: active.scale,
-      pause_on_fullscreen: active.pauseOnFullscreen,
-      pause_on_game: active.pauseOnGame,
-      battery_fps: battery,
-    };
-    setSettings((current) => ({
-      ...current,
-      recent: rememberWallpaper(current.recent, item, 12),
-    }));
-    await runControl(() => wallpaper.apply(scope, config));
-  }
+      setSettings((current) => ({
+        ...current,
+        recent: rememberWallpaper(current.recent, item, 12),
+      }));
 
-  async function onApply() {
+      try {
+        await wallpaper.apply(target, config);
+        await daemon.refresh();
+        toasts.push("success", "Wallpaper applied", `${item.title} on ${targetLabel(target)}`);
+      } catch (err) {
+        toasts.push("error", "Failed to apply wallpaper", errorText(err));
+      }
+    },
+    [daemon, toasts, wallpaper],
+  );
+
+  const applyOne = useCallback(
+    async (item: SavedWallpaper, target?: MonitorTarget) => {
+      setSettings((current) => ({ ...current, playlistEnabled: false }));
+      await applySaved(item, target);
+    },
+    [applySaved],
+  );
+
+  const onApplyInspected = useCallback(async () => {
     if (!inspection) {
-      setFormError("Choose a wallpaper first.");
+      toasts.push("info", "Select a wallpaper first");
       return;
     }
-    if (inspection.kind === "directory") {
-      setFormError("Choose a package, scene folder, image, or video.");
+    if (!isPlayableKind(inspection.kind)) {
+      toasts.push("info", "Open a folder to pick a playable wallpaper");
       return;
     }
     await applyOne(savedFromInspection(inspection));
-  }
+  }, [applyOne, inspection, toasts]);
 
-  async function applyOne(item: SavedWallpaper) {
-    setSettings((current) => ({ ...current, playlistEnabled: false }));
-    await applySaved(item);
-  }
-
-  function playNext() {
+  const playNext = useCallback(() => {
     const active = settingsRef.current;
     if (active.playlist.length === 0) return;
     const index = nextPlaylistIndex(
@@ -190,36 +186,163 @@ function App() {
     );
     playlistIndex.current = index;
     const item = active.playlist[index];
-    if (item) void applySaved(item, active);
-  }
+    if (item) {
+      void applySaved(item, scopeRef.current, active);
+    }
+  }, [applySaved]);
 
+  // Playlist timer with 1s visible countdown
   useEffect(() => {
-    if (!settings.playlistEnabled || settings.playlist.length === 0) return;
-    const seconds = Math.max(5, settings.playlistSeconds || settings.playlistMinutes * 60);
-    const timer = window.setInterval(() => playNext(), seconds * 1000);
-    return () => window.clearInterval(timer);
-  }, [settings.playlistEnabled, settings.playlistSeconds, settings.playlistMinutes, settings.playlist.length, settings.shufflePlaylist]);
+    if (!settings.playlistEnabled || settings.playlist.length === 0) {
+      setCountdownSeconds(null);
+      return;
+    }
+    const intervalSec = Math.max(5, settings.playlistSeconds || settings.playlistMinutes * 60);
+    let remaining = intervalSec;
+    setCountdownSeconds(remaining);
 
+    const id = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        remaining = intervalSec;
+        playNext();
+      }
+      setCountdownSeconds(remaining);
+    }, 1000);
+
+    return () => window.clearInterval(id);
+  }, [
+    settings.playlistEnabled,
+    settings.playlistSeconds,
+    settings.playlistMinutes,
+    settings.playlist.length,
+    settings.shufflePlaylist,
+    playNext,
+  ]);
+
+  const handlePauseTarget = useCallback(
+    async (target: MonitorTarget, paused: boolean) => {
+      try {
+        await wallpaper.pause(target, paused);
+        await daemon.refresh();
+        toasts.push(
+          "info",
+          paused ? "Playback paused" : "Playback resumed",
+          targetLabel(target),
+        );
+      } catch (err) {
+        toasts.push(
+          "error",
+          paused ? "Could not pause display" : "Could not resume display",
+          errorText(err),
+        );
+      }
+    },
+    [daemon, toasts, wallpaper],
+  );
+
+  const handleClearTarget = useCallback(
+    async (target: MonitorTarget) => {
+      try {
+        await wallpaper.clear(target);
+        await daemon.refresh();
+        toasts.push("info", "Display cleared", targetLabel(target));
+      } catch (err) {
+        toasts.push("error", "Could not clear display", errorText(err));
+      }
+    },
+    [daemon, toasts, wallpaper],
+  );
+
+  const handleDropPaths = useCallback(
+    async (paths: string[]) => {
+      const first = paths[0];
+      if (!first) return;
+      try {
+        const info = await inspectPackage(first);
+        setInspection(info);
+        setPage("library");
+        toasts.push("success", "Loaded dropped item", info.title);
+      } catch (err) {
+        toasts.push("error", "Could not inspect dropped item", errorText(err));
+      }
+    },
+    [toasts],
+  );
+
+  const scopeStatus = useMemo(
+    () => wallpaperForTarget(scope, daemon.wallpapers),
+    [scope, daemon.wallpapers],
+  );
+
+  // Global keyboard shortcuts
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       const target = event.target;
-      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
-        return;
-      }
+      const isEditable =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable);
+
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
         event.preventDefault();
-        void onApply();
+        void onApplyInspected();
+        return;
       }
+
       if ((event.metaKey || event.ctrlKey) && event.key === "ArrowRight") {
         event.preventDefault();
         playNext();
+        return;
+      }
+
+      if (isEditable) return;
+
+      if (event.key === "/") {
+        event.preventDefault();
+        setPage("library");
+        window.setTimeout(() => searchInputRef.current?.focus(), 0);
+        return;
+      }
+
+      if (event.key === "?") {
+        event.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+        return;
+      }
+
+      if (
+        event.key === " " &&
+        !(target instanceof HTMLButtonElement) &&
+        !(target instanceof HTMLAnchorElement) &&
+        scopeStatus
+      ) {
+        event.preventDefault();
+        void handlePauseTarget(scope, scopeStatus.state !== "paused");
       }
     }
+
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, [handlePauseTarget, onApplyInspected, playNext, scope, scopeStatus]);
 
-  const applyBlocked = wallpaper.pending || !inspection || inspection.kind === "directory";
+  const activePath = scopeStatus
+    ? scopeStatus.id.startsWith("local:")
+      ? scopeStatus.id.slice(6)
+      : scopeStatus.id
+    : null;
+
+  const canApply =
+    Boolean(inspection) && inspection !== null && isPlayableKind(inspection.kind);
+
+  const inspectedSaved = inspection ? savedFromInspection(inspection) : null;
+  const isInspectedFav = Boolean(
+    inspection && settings.favorites.some((item) => item.path === inspection.path),
+  );
+  const isInspectedInPlaylist = Boolean(
+    inspection && settings.playlist.some((item) => item.path === inspection.path),
+  );
 
   return (
     <div
@@ -229,84 +352,96 @@ function App() {
         if (now - pointerAt.current < 50) return;
         pointerAt.current = now;
         const bounds = event.currentTarget.getBoundingClientRect();
-        void setPointer(event.clientX - bounds.left, event.clientY - bounds.top).catch(() => {
-          // The daemon reports the failure on the next status poll.
-        });
+        void setPointer(event.clientX - bounds.left, event.clientY - bounds.top).catch(() => {});
       }}
     >
-      <aside className="flex w-56 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
-        <div className="flex items-center gap-3 px-5 py-5">
-          <img src="/logo.svg" alt="" width={36} height={36} className="size-9 rounded-lg" />
-          <div>
-            <p className="text-lg font-semibold tracking-tight">Iris</p>
-            <p className="text-xs text-muted-foreground">Live wallpaper</p>
-          </div>
-        </div>
-        <nav className="flex flex-col gap-1 px-3">
-          {pages.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={
-                page === item.id
-                  ? "rounded-md bg-sidebar-accent px-3 py-2 text-left text-sm font-medium text-sidebar-accent-foreground"
-                  : "rounded-md px-3 py-2 text-left text-sm text-sidebar-foreground"
-              }
-              onClick={() => setPage(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
-        <div className="mt-auto space-y-2 px-5 py-4 text-xs text-muted-foreground">
-          <p className={monitors.error ? "text-destructive" : ""}>{status}</p>
-          <button
-            type="button"
-            className="text-foreground"
-            onClick={() => void monitors.reconnect()}
-            disabled={monitors.reconnecting}
-          >
-            {monitors.reconnecting ? "Connecting…" : "Reconnect daemon"}
-          </button>
-        </div>
-      </aside>
+      <Sidebar
+        page={page}
+        onSelectPage={setPage}
+        collapsed={settings.sidebarCollapsed}
+        onToggleCollapse={() =>
+          updateSettings({ sidebarCollapsed: !settings.sidebarCollapsed })
+        }
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
+        daemonRunning={daemon.running}
+        reconnecting={daemon.reconnecting}
+        onReconnect={async () => {
+          const ok = await daemon.reconnect();
+          toasts.push(
+            ok ? "success" : "error",
+            ok ? "Connected to iris-daemon" : "Daemon unreachable",
+            ok ? undefined : daemon.error ?? "Ensure iris-daemon is installed and runnable.",
+          );
+        }}
+        displayCount={daemon.monitors.length}
+        playlistCount={settings.playlist.length}
+        playlistActive={settings.playlistEnabled && settings.playlist.length > 0}
+        theme={settings.theme}
+        onCycleTheme={cycleTheme}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+      />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-border px-6 py-3">
-          <div>
-            <h1 className="text-sm font-medium">{pages.find((item) => item.id === page)?.label}</h1>
-            {telemetry ? <p className="text-xs text-muted-foreground">{telemetry}</p> : null}
-          </div>
-          <button
-            type="button"
-            disabled={applyBlocked}
-            onClick={() => void onApply()}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
-          >
-            {wallpaper.pending ? "Applying…" : `Apply to ${targetLabel(scope)}`}
-          </button>
-        </header>
+        <TopBar
+          page={page}
+          monitors={daemon.monitors}
+          scope={scope}
+          onChangeScope={setScope}
+          telemetry={daemon.telemetry}
+          canApply={canApply}
+          applyPending={wallpaper.pending}
+          onApply={() => void onApplyInspected()}
+          onOpenMobileNav={() => setMobileNavOpen(true)}
+          onOpenDisplays={() => setPage("displays")}
+        />
 
-        <main className="min-h-0 flex-1 overflow-auto p-6">
+        <main className="scroll-stable min-h-0 flex-1 overflow-y-auto px-4 py-5 lg:px-6">
+          {!daemon.loading && (!daemon.running || daemon.error) ? (
+            <div className="mb-5">
+              <ErrorBanner
+                title="Daemon connection offline"
+                message={
+                  daemon.error ??
+                  "iris-daemon is not responding yet. Reconnect or verify the daemon binary is available."
+                }
+                action={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={daemon.reconnecting}
+                    onClick={() => void daemon.reconnect()}
+                  >
+                    {daemon.reconnecting ? "Connecting..." : "Reconnect daemon"}
+                  </Button>
+                }
+              />
+            </div>
+          ) : null}
+
           {page === "library" ? (
             <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
               <LibraryView
                 selectedPath={inspection?.path ?? null}
                 initialPath={settings.libraryPath}
                 favoritePaths={settings.favorites.map((item) => item.path)}
-                onInspect={onInspect}
+                activeWallpapers={daemon.wallpapers}
+                viewMode={settings.libraryViewMode}
+                onChangeViewMode={(libraryViewMode) => updateSettings({ libraryViewMode })}
+                onInspect={(next) => setInspection(next)}
                 onApplyEntry={(entry) => {
-                  if (entry.kind === "directory") return;
+                  if (!isPlayableKind(entry.kind)) return;
                   void applyOne({ path: entry.path, kind: entry.kind, title: entry.name });
                 }}
                 onToggleFavorite={(entry) => {
+                  const saved: SavedWallpaper = {
+                    path: entry.path,
+                    kind: entry.kind,
+                    title: entry.name,
+                  };
                   setSettings((current) => ({
                     ...current,
-                    favorites: toggleSaved(current.favorites, {
-                      path: entry.path,
-                      kind: entry.kind,
-                      title: entry.name,
-                    }),
+                    favorites: toggleSaved(current.favorites, saved),
                   }));
                 }}
                 onStartSlideshow={(items, everySeconds) => {
@@ -325,92 +460,116 @@ function App() {
                   }));
                   const first = playlist[0];
                   if (first) void applySaved(first);
-                  setFormError(null);
+                  toasts.push(
+                    "success",
+                    "Slideshow started",
+                    `Rotating ${playlist.length} images every ${everySeconds}s`,
+                  );
                 }}
                 applyPending={wallpaper.pending}
+                searchInputRef={searchInputRef}
               />
-              <aside className="sticky top-0 space-y-3">
-                <PreviewCard inspection={inspection} />
-                <div className="rounded-xl border border-border bg-card p-4 text-sm shadow-sm">
-                  <p className="font-medium">Apply uses</p>
-                  <ul className="mt-2 space-y-1 text-muted-foreground">
-                    <li>Target {targetLabel(scope)}</li>
-                    <li>Scale {settings.scale}</li>
-                    <li>
-                      {settings.muted ? "Muted" : `Volume ${Math.round(settings.volume * 100)}%`}
-                    </li>
-                    <li>{settings.looping ? "Looping" : "Play once"}</li>
-                    <li>
-                      {settings.pauseOnFullscreen ? "Pauses in fullscreen" : "Keeps playing in fullscreen"}
-                    </li>
-                  </ul>
-                  <button
-                    type="button"
-                    disabled={applyBlocked}
-                    onClick={() => void onApply()}
-                    className="mt-4 w-full rounded-md bg-primary py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
-                  >
-                    {wallpaper.pending ? "Applying…" : "Set wallpaper"}
-                  </button>
-                  {formError ? <p className="mt-2 text-sm text-destructive">{formError}</p> : null}
-                </div>
-              </aside>
+
+              <div className="xl:sticky xl:top-5">
+                <InspectorPanel
+                  inspection={inspection}
+                  scope={scope}
+                  settings={settings}
+                  onUpdateSettings={updateSettings}
+                  onApply={() => void onApplyInspected()}
+                  applyPending={wallpaper.pending}
+                  isFavorite={isInspectedFav}
+                  inPlaylist={isInspectedInPlaylist}
+                  onToggleFavorite={(item) =>
+                    setSettings((current) => ({
+                      ...current,
+                      favorites: toggleSaved(current.favorites, item),
+                    }))
+                  }
+                  onAddToPlaylist={(item) => {
+                    if (settings.playlist.some((row) => row.path === item.path)) return;
+                    setSettings((current) => ({
+                      ...current,
+                      playlist: [...current.playlist, item],
+                    }));
+                    toasts.push("success", "Added to playlist", item.title);
+                  }}
+                />
+              </div>
             </div>
           ) : null}
+
+          {page === "displays" ? (
+            <DisplaySelector
+              monitors={daemon.monitors}
+              wallpapers={daemon.wallpapers}
+              selected={scope}
+              onSelect={setScope}
+              onPauseTarget={(target, paused) => void handlePauseTarget(target, paused)}
+              onClearTarget={(target) => void handleClearTarget(target)}
+              telemetry={daemon.telemetry}
+              cpuHistory={daemon.cpuHistory}
+              ramHistory={daemon.ramHistory}
+              daemonRunning={daemon.running}
+              pending={wallpaper.pending}
+            />
+          ) : null}
+
           {page === "playlist" ? (
             <PlaylistPanel
               settings={settings}
-              current={
-                inspection && inspection.kind !== "directory"
-                  ? { path: inspection.path, kind: inspection.kind, title: inspection.title || inspection.path }
-                  : null
-              }
+              current={inspectedSaved}
+              activePath={activePath}
+              countdownSeconds={countdownSeconds}
               onChange={setSettings}
-              pending={wallpaper.pending}
               onPlay={(item) => void applySaved(item)}
               onNext={playNext}
+              pending={wallpaper.pending}
             />
           ) : null}
-          {page === "displays" ? (
-            <div className="space-y-4">
-              <header>
-                <h2 className="text-2xl font-semibold tracking-tight">Displays</h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Choose where the next wallpaper is applied. All displays is the default.
-                </p>
-              </header>
-              <DisplaySelector
-                monitors={monitors.monitors}
-                wallpapers={monitors.wallpapers}
-                selected={scope}
-                onSelect={setScope}
-              />
-            </div>
-          ) : null}
+
           {page === "import" ? (
             <ImportLink
               onImported={(next) => {
-                onInspect(next);
-                setPage("library");
+                setInspection(next);
+                toasts.push("success", "Media imported", next.title);
+              }}
+              onApplyImported={(next) => {
+                setInspection(next);
+                void applyOne(savedFromInspection(next));
               }}
             />
           ) : null}
+
           {page === "settings" ? (
-            <SettingsPanel settings={settings} onChange={setSettings} />
+            <SettingsPanel
+              settings={settings}
+              onChange={setSettings}
+              onNotify={(tone, title, detail) => toasts.push(tone, title, detail)}
+            />
           ) : null}
         </main>
 
-        <ControlBar
-          scopeLabel={targetLabel(scope)}
-          scopeIsAll={scope.kind === "all"}
+        <NowPlayingBar
+          scope={scope}
+          status={scopeStatus}
+          settings={settings}
           pending={wallpaper.pending}
-          error={wallpaper.error}
-          onAll={() => setScope({ kind: "all" })}
-          onPause={() => void runControl(() => wallpaper.pause(scope, true))}
-          onResume={() => void runControl(() => wallpaper.pause(scope, false))}
-          onClear={() => void runControl(() => wallpaper.clear(scope))}
+          onPause={() => void handlePauseTarget(scope, true)}
+          onResume={() => void handlePauseTarget(scope, false)}
+          onClear={() => void handleClearTarget(scope)}
+          onNext={playNext}
+          onToggleMute={() => updateSettings({ muted: !settings.muted })}
+          onResetAllScope={() => setScope({ kind: "all" })}
+          playlistCount={settings.playlist.length}
+          playlistActive={settings.playlistEnabled && settings.playlist.length > 0}
+          countdownSeconds={countdownSeconds}
         />
       </div>
+
+      <DropOverlay onDropPaths={(paths) => void handleDropPaths(paths)} />
+      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }
