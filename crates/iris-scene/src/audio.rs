@@ -13,7 +13,7 @@ use arc_swap::ArcSwap;
 #[cfg(not(windows))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rustfft::num_complex::Complex;
-use rustfft::FftPlanner;
+use rustfft::{Fft, FftPlanner};
 
 const FFT_LEN: usize = 1024;
 const RING_CAP: usize = 16_384;
@@ -148,11 +148,14 @@ fn push_samples(capture: &Mutex<Capture>, data: &[f32], channels: u16) {
         return;
     };
     let step = usize::from(channels.max(1));
-    let mut mono = Vec::new();
     for frame in data.chunks(step) {
-        mono.push(frame.first().copied().unwrap_or(0.0));
+        let sum: f32 = frame.iter().copied().sum();
+        let sample = sum / frame.len().max(1) as f32;
+        if guard.samples.len() == RING_CAP {
+            guard.samples.pop_front();
+        }
+        guard.samples.push_back(sample);
     }
-    push_mono(&mut guard, &mono);
 }
 
 fn push_mono(guard: &mut Capture, samples: &[f32]) {
@@ -166,6 +169,9 @@ fn push_mono(guard: &mut Capture, samples: &[f32]) {
 
 fn fft_loop(capture: Arc<Mutex<Capture>>, latest: Arc<ArcSwap<AudioFftData>>) {
     let mut previous = AudioFftData::default();
+    let mut planner = FftPlanner::<f32>::new();
+    let fft = planner.plan_fft_forward(FFT_LEN);
+    let mut scratch = vec![Complex::new(0.0, 0.0); FFT_LEN];
     loop {
         thread::sleep(Duration::from_millis(16));
         let (rate, window) = {
@@ -182,7 +188,7 @@ fn fft_loop(capture: Arc<Mutex<Capture>>, latest: Arc<ArcSwap<AudioFftData>>) {
             }
             (guard.rate.max(1), window)
         };
-        let measured = bands_from_samples(&window, rate);
+        let measured = bands_with_fft(&window, rate, fft.as_ref(), &mut scratch);
         previous = smooth_spectrum(&previous, &measured);
         latest.store(Arc::new(previous));
     }
@@ -196,11 +202,24 @@ pub fn bands_from_samples(samples: &[f32], sample_rate: u32) -> AudioFftData {
     }
     let mut planner = FftPlanner::<f32>::new();
     let fft = planner.plan_fft_forward(n);
-    let mut buffer = Vec::with_capacity(n);
-    for (index, sample) in samples.iter().enumerate() {
-        buffer.push(Complex::new(sample * hanning(index, n), 0.0));
+    let mut buffer = vec![Complex::new(0.0, 0.0); n];
+    bands_with_fft(samples, sample_rate, fft.as_ref(), &mut buffer)
+}
+
+fn bands_with_fft(
+    samples: &[f32],
+    sample_rate: u32,
+    fft: &dyn Fft<f32>,
+    buffer: &mut [Complex<f32>],
+) -> AudioFftData {
+    let n = samples.len();
+    if n < 8 || sample_rate == 0 || buffer.len() != n {
+        return AudioFftData::default();
     }
-    fft.process(&mut buffer);
+    for (index, sample) in samples.iter().enumerate() {
+        buffer[index] = Complex::new(sample * hanning(index, n), 0.0);
+    }
+    fft.process(buffer);
     let mut raw_16 = [0.0f32; 16];
     let mut count_16 = [0u32; 16];
     let mut raw_64 = [0.0f32; 64];
@@ -233,7 +252,7 @@ fn normalize<const N: usize>(raw: [f32; N], count: [u32; N]) -> [f32; N] {
             peak = peak.max(out[index]);
         }
     }
-    if peak <= 1.0e-6 {
+    if peak <= 0.25 {
         return [0.0; N];
     }
     for value in &mut out {
