@@ -42,7 +42,7 @@ export function TopBar({
   const ramPct = telemetry ? Math.round(telemetry.ram_fraction * 100) : null;
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-card/85 px-4 backdrop-blur-sm lg:px-6">
+    <header className="glass-chrome flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4 lg:px-6">
       <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
