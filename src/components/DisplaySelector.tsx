@@ -63,7 +63,7 @@ function Sparkline({
     >
       <defs>
         <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.22" />
+          <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.24" />
           <stop offset="100%" stopColor="var(--primary)" stopOpacity="0" />
         </linearGradient>
       </defs>
@@ -95,48 +95,81 @@ export function DisplaySelector({
 }: DisplaySelectorProps) {
   const cpuPct = telemetry ? Math.round(telemetry.cpu * 100) : null;
   const ramPct = telemetry ? Math.round(telemetry.ram_fraction * 100) : null;
+  const anyPlaying = wallpapers.some((w) => w.state === "playing");
+  const anyPaused = wallpapers.some((w) => w.state === "paused");
 
   return (
     <div className="space-y-6">
       {/* Telemetry Tiered Hierarchy */}
       <section aria-label="Engine and system telemetry" className="grid gap-4 md:grid-cols-12">
         {/* Tier 1 Hero Card */}
-        <div className="flex flex-col justify-between rounded-[var(--radius-lg)] border border-primary/25 bg-primary-tint p-5 md:col-span-5">
+        <div className="glass-panel flex flex-col justify-between rounded-[var(--radius-lg)] border border-primary/25 bg-primary-tint p-5 md:col-span-5">
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="text-xs font-medium text-muted-foreground">Compositor engine</p>
               <p className="mt-1 tabular-nums text-3xl font-bold tracking-tight text-foreground">
-                {daemonRunning ? `${monitors.length} ${monitors.length === 1 ? "output" : "outputs"}` : "Offline"}
+                {daemonRunning
+                  ? `${monitors.length} ${monitors.length === 1 ? "output" : "outputs"}`
+                  : "Offline"}
               </p>
             </div>
             <Badge tone={daemonRunning ? "success" : "danger"} dot>
               {daemonRunning ? "Connected" : "Stopped"}
             </Badge>
           </div>
-          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            <span>
-              Power:{" "}
-              <strong className="font-medium text-foreground">
-                {telemetry
-                  ? telemetry.on_battery
-                    ? `Battery ${Math.round(telemetry.battery * 100)}%`
-                    : telemetry.charging
-                      ? `Charging (${Math.round(telemetry.battery * 100)}%)`
-                      : "AC power"
-                  : "Unknown"}
-              </strong>
-            </span>
-            <span>
-              Focus:{" "}
-              <strong className="font-medium text-foreground">
-                {telemetry?.fullscreen ? "Fullscreen detected" : "Desktop clear"}
-              </strong>
-            </span>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <span>
+                Power:{" "}
+                <strong className="font-medium text-foreground">
+                  {telemetry
+                    ? telemetry.on_battery
+                      ? `Battery ${Math.round(telemetry.battery * 100)}%`
+                      : telemetry.charging
+                        ? `Charging (${Math.round(telemetry.battery * 100)}%)`
+                        : "AC power"
+                    : "Unknown"}
+                </strong>
+              </span>
+              <span>
+                Focus:{" "}
+                <strong className="font-medium text-foreground">
+                  {telemetry?.fullscreen ? "Fullscreen detected" : "Desktop clear"}
+                </strong>
+              </span>
+            </div>
+
+            {wallpapers.length > 0 ? (
+              <div className="flex items-center gap-1.5">
+                {anyPlaying ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={pending}
+                    onClick={() => onPauseTarget({ kind: "all" }, true)}
+                  >
+                    <IconPause size={13} />
+                    <span>Pause all</span>
+                  </Button>
+                ) : anyPaused ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={pending}
+                    onClick={() => onPauseTarget({ kind: "all" }, false)}
+                  >
+                    <IconPlay size={13} />
+                    <span>Resume all</span>
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </div>
 
         {/* Tier 2 CPU Card */}
-        <div className="flex flex-col justify-between rounded-[var(--radius-lg)] border border-border bg-card p-5 shadow-(--shadow-card) md:col-span-4">
+        <div className="glass-panel flex flex-col justify-between rounded-[var(--radius-lg)] border p-5 md:col-span-4">
           <div className="flex items-baseline justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
               <IconCpu size={14} />
@@ -150,12 +183,14 @@ export function DisplaySelector({
             <Sparkline samples={cpuHistory} id="iris-cpu-spark" />
           </div>
           <p className="mt-1 tabular-nums text-[11px] text-muted-foreground">
-            {telemetry ? `${telemetry.cores.length} logical cores sampled every 1s` : "Waiting for telemetry"}
+            {telemetry
+              ? `${telemetry.cores.length} logical cores sampled every 1s`
+              : "Waiting for telemetry"}
           </p>
         </div>
 
         {/* Tier 2 Memory & Net Card */}
-        <div className="flex flex-col justify-between rounded-[var(--radius-lg)] border border-border bg-card p-5 shadow-(--shadow-card) md:col-span-3">
+        <div className="glass-panel flex flex-col justify-between rounded-[var(--radius-lg)] border p-5 md:col-span-3">
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-xs font-medium text-muted-foreground">Memory</span>
             <span className="tabular-nums text-2xl font-bold tracking-tight text-foreground">
@@ -209,8 +244,7 @@ export function DisplaySelector({
           />
         ) : (
           <>
-            {/* Proportional visual topology strip */}
-            <div className="flex flex-wrap items-end justify-center gap-4 rounded-[var(--radius-lg)] border border-border bg-surface-2/60 p-6">
+            <div className="glass-panel flex flex-wrap items-end justify-center gap-4 rounded-[var(--radius-lg)] border p-6">
               {monitors.map((monitor) => {
                 const target: MonitorTarget = { kind: "connector", name: monitor.connector };
                 const isTargeted =
@@ -227,7 +261,7 @@ export function DisplaySelector({
                     type="button"
                     onClick={() => onSelect(target)}
                     style={{ width: frameWidth, height: frameHeight }}
-                    className={`relative flex flex-col justify-between rounded-[var(--radius-md)] border-2 bg-card p-3 text-left transition-[border-color,box-shadow,transform] duration-150 ${
+                    className={`glass-panel relative flex flex-col justify-between rounded-[var(--radius-md)] border-2 p-3 text-left transition-[border-color,box-shadow,transform] duration-150 ${
                       isTargeted
                         ? "border-primary shadow-md"
                         : "border-border-strong/60 hover:border-border-strong"
@@ -256,7 +290,6 @@ export function DisplaySelector({
               })}
             </div>
 
-            {/* Detailed output cards */}
             <div className="grid gap-4 lg:grid-cols-2">
               {monitors.map((monitor) => {
                 const target: MonitorTarget = { kind: "connector", name: monitor.connector };
@@ -270,10 +303,8 @@ export function DisplaySelector({
                 return (
                   <article
                     key={monitor.connector}
-                    className={`flex flex-col justify-between rounded-[var(--radius-lg)] border bg-card p-5 transition-colors ${
-                      isSelected
-                        ? "border-primary ring-1 ring-primary shadow-sm"
-                        : "border-border shadow-(--shadow-card)"
+                    className={`glass-panel flex flex-col justify-between rounded-[var(--radius-lg)] border p-5 transition-colors ${
+                      isSelected ? "border-primary ring-1 ring-primary" : ""
                     }`}
                   >
                     <div>
@@ -283,9 +314,7 @@ export function DisplaySelector({
                             <span className="font-mono text-xs font-semibold text-primary">
                               {monitor.connector}
                             </span>
-                            {monitor.primary ? (
-                              <Badge tone="accent">Primary</Badge>
-                            ) : null}
+                            {monitor.primary ? <Badge tone="accent">Primary</Badge> : null}
                           </div>
                           <h3 className="mt-1 truncate text-base font-semibold text-foreground">
                             {monitor.name}
