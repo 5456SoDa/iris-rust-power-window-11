@@ -288,9 +288,9 @@ mod platform {
             bounds.height.max(1),
         )
         .map_err(|err| err.to_string())?;
-        if let Err(err) = window.attach_desktop() {
-            tracing::warn!("workerw injection: {err}");
-        }
+        window
+            .attach_desktop()
+            .map_err(|err| format!("workerw injection: {err}"))?;
         let native = window.handle();
         let dir = profile_dir()?;
         let mut context = wry::WebContext::new(Some(dir.clone()));
