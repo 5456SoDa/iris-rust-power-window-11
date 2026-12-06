@@ -73,6 +73,10 @@ export function ensureDaemon(): Promise<void> {
   return invoke("ensure_daemon");
 }
 
+export function shutdownDaemon(): Promise<void> {
+  return invoke("shutdown_daemon");
+}
+
 export function importMediaUrl(url: string): Promise<ImportedMedia> {
   return invoke<ImportedMedia>("import_media_url", { url });
 }
