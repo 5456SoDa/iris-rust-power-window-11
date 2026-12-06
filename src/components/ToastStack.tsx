@@ -39,7 +39,7 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
         <div
           key={toast.id}
           role={toast.tone === "error" ? "alert" : "status"}
-          className={`pointer-events-auto flex items-start justify-between gap-3 rounded-[var(--radius-md)] border bg-popover px-3.5 py-3 shadow-lg ${toneBorders[toast.tone]}`}
+          className={`glass-overlay pointer-events-auto flex items-start justify-between gap-3 rounded-[var(--radius-md)] border px-3.5 py-3 ${toneBorders[toast.tone]}`}
         >
           <div className="flex min-w-0 items-start gap-2.5">
             {toneIcon(toast.tone)}
