@@ -34,6 +34,8 @@ import {
   wallpaperForTarget,
 } from "./types";
 
+const PAGE_SHORTCUTS: PageId[] = ["library", "displays", "playlist", "import", "settings"];
+
 function parseOptionalFps(value: string, label: string): number | null {
   const trimmed = value.trim();
   if (trimmed === "") return null;
@@ -275,6 +277,55 @@ function App() {
     [scope, daemon.wallpapers],
   );
 
+  const activePath = scopeStatus
+    ? scopeStatus.id.startsWith("local:")
+      ? scopeStatus.id.slice(6)
+      : scopeStatus.id
+    : null;
+
+  const activeSavedMatch = useMemo(() => {
+    if (!activePath) return null;
+    if (inspection?.path === activePath && isPlayableKind(inspection.kind)) {
+      return savedFromInspection(inspection);
+    }
+    return (
+      settings.recent.find((item) => item.path === activePath) ??
+      settings.favorites.find((item) => item.path === activePath) ??
+      settings.playlist.find((item) => item.path === activePath) ??
+      null
+    );
+  }, [activePath, inspection, settings.favorites, settings.playlist, settings.recent]);
+
+  const handleToggleMute = useCallback(() => {
+    const nextMuted = !settingsRef.current.muted;
+    const nextSettings = { ...settingsRef.current, muted: nextMuted };
+    setSettings(nextSettings);
+    if (activeSavedMatch && daemon.running) {
+      void applySaved(activeSavedMatch, scopeRef.current, nextSettings);
+    }
+  }, [activeSavedMatch, applySaved, daemon.running]);
+
+  const handleRestartDaemon = useCallback(async () => {
+    if (daemon.running) {
+      await daemon.stop();
+    }
+    const ok = await daemon.reconnect();
+    toasts.push(
+      ok ? "success" : "error",
+      ok ? "Engine daemon ready" : "Could not start daemon",
+      ok ? undefined : daemon.error ?? "Ensure iris-daemon is installed and runnable.",
+    );
+  }, [daemon, toasts]);
+
+  const handleStopDaemon = useCallback(async () => {
+    const ok = await daemon.stop();
+    toasts.push(
+      ok ? "info" : "error",
+      ok ? "Engine daemon stopped" : "Failed to stop daemon",
+      ok ? undefined : daemon.error ?? undefined,
+    );
+  }, [daemon, toasts]);
+
   // Global keyboard shortcuts
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -284,6 +335,13 @@ function App() {
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
         (target instanceof HTMLElement && target.isContentEditable);
+
+      if ((event.metaKey || event.ctrlKey) && event.key >= "1" && event.key <= "5") {
+        event.preventDefault();
+        const nextPage = PAGE_SHORTCUTS[Number(event.key) - 1];
+        if (nextPage) setPage(nextPage);
+        return;
+      }
 
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
         event.preventDefault();
@@ -327,12 +385,6 @@ function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [handlePauseTarget, onApplyInspected, playNext, scope, scopeStatus]);
 
-  const activePath = scopeStatus
-    ? scopeStatus.id.startsWith("local:")
-      ? scopeStatus.id.slice(6)
-      : scopeStatus.id
-    : null;
-
   const canApply =
     Boolean(inspection) && inspection !== null && isPlayableKind(inspection.kind);
 
@@ -343,10 +395,13 @@ function App() {
   const isInspectedInPlaylist = Boolean(
     inspection && settings.playlist.some((item) => item.path === inspection.path),
   );
+  const isInspectedActiveOnScope = Boolean(
+    inspection && activePath && inspection.path === activePath,
+  );
 
   return (
     <div
-      className="flex h-full bg-background text-foreground"
+      className="studio-ambient flex h-full bg-background text-foreground"
       onPointerMove={(event) => {
         const now = performance.now();
         if (now - pointerAt.current < 50) return;
@@ -424,7 +479,7 @@ function App() {
               <LibraryView
                 selectedPath={inspection?.path ?? null}
                 initialPath={settings.libraryPath}
-                favoritePaths={settings.favorites.map((item) => item.path)}
+                favorites={settings.favorites}
                 activeWallpapers={daemon.wallpapers}
                 viewMode={settings.libraryViewMode}
                 onChangeViewMode={(libraryViewMode) => updateSettings({ libraryViewMode })}
@@ -474,6 +529,7 @@ function App() {
                 <InspectorPanel
                   inspection={inspection}
                   scope={scope}
+                  isActiveOnScope={isInspectedActiveOnScope}
                   settings={settings}
                   onUpdateSettings={updateSettings}
                   onApply={() => void onApplyInspected()}
@@ -546,6 +602,10 @@ function App() {
               settings={settings}
               onChange={setSettings}
               onNotify={(tone, title, detail) => toasts.push(tone, title, detail)}
+              daemonRunning={daemon.running}
+              daemonBusy={daemon.reconnecting}
+              onRestartDaemon={handleRestartDaemon}
+              onStopDaemon={handleStopDaemon}
             />
           ) : null}
         </main>
@@ -559,7 +619,7 @@ function App() {
           onResume={() => void handlePauseTarget(scope, false)}
           onClear={() => void handleClearTarget(scope)}
           onNext={playNext}
-          onToggleMute={() => updateSettings({ muted: !settings.muted })}
+          onToggleMute={handleToggleMute}
           onResetAllScope={() => setScope({ kind: "all" })}
           playlistCount={settings.playlist.length}
           playlistActive={settings.playlistEnabled && settings.playlist.length > 0}
