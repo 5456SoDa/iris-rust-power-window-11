@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
 import type { ManagerSettings, SavedWallpaper } from "../settings";
 import type { Inspection, MonitorTarget, ScaleMode } from "../types";
 import { isPlayableKind, kindLabel, targetLabel } from "../types";
@@ -19,6 +20,7 @@ import { Badge, Button, SegmentedControl, Switch } from "./ui/Primitives";
 interface InspectorPanelProps {
   inspection: Inspection | null;
   scope: MonitorTarget;
+  isActiveOnScope: boolean;
   settings: ManagerSettings;
   onUpdateSettings: (patch: Partial<ManagerSettings>) => void;
   onApply: () => void;
@@ -39,6 +41,7 @@ const scaleOptions: { value: ScaleMode; label: string }[] = [
 export function InspectorPanel({
   inspection,
   scope,
+  isActiveOnScope,
   settings,
   onUpdateSettings,
   onApply,
@@ -50,14 +53,19 @@ export function InspectorPanel({
 }: InspectorPanelProps) {
   const [copied, setCopied] = useState(false);
   const [tuningOpen, setTuningOpen] = useState(true);
+  const [mediaFailed, setMediaFailed] = useState(false);
+
+  useEffect(() => {
+    setMediaFailed(false);
+  }, [inspection?.path]);
 
   if (!inspection) {
     return (
       <aside
         aria-label="Wallpaper inspector"
-        className="rounded-[var(--radius-lg)] border border-border bg-card p-5 shadow-(--shadow-card)"
+        className="glass-panel rounded-[var(--radius-lg)] border p-5"
       >
-        <div className="flex aspect-video flex-col items-center justify-center rounded-[var(--radius-md)] border border-dashed border-border bg-surface-2/60 p-4 text-center">
+        <div className="flex aspect-video flex-col items-center justify-center rounded-[var(--radius-md)] border border-dashed border-border bg-surface-2/50 p-4 text-center">
           <p className="text-sm font-medium text-foreground">No wallpaper selected</p>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             Click any item in the library or drop a file anywhere in Iris to preview details and
@@ -89,6 +97,15 @@ export function InspectorPanel({
     title: inspection.title || inspection.path,
   };
 
+  let assetUrl: string | null = null;
+  if (!mediaFailed && (inspection.kind === "video" || (inspection.kind === "image" && !inspection.preview_data_url))) {
+    try {
+      assetUrl = convertFileSrc(inspection.path);
+    } catch {
+      assetUrl = null;
+    }
+  }
+
   function copyPath() {
     if (!inspection) return;
     void navigator.clipboard
@@ -103,13 +120,31 @@ export function InspectorPanel({
   return (
     <aside
       aria-label="Wallpaper inspector"
-      className="overflow-hidden rounded-[var(--radius-lg)] border border-border bg-card shadow-(--shadow-card)"
+      className="glass-panel overflow-hidden rounded-[var(--radius-lg)] border"
     >
-      <div className="relative aspect-video w-full overflow-hidden bg-surface-2">
+      <div className="relative aspect-video w-full overflow-hidden bg-surface-2/80">
         {inspection.preview_data_url ? (
           <img
             src={inspection.preview_data_url}
             alt={inspection.title}
+            className="h-full w-full object-cover"
+          />
+        ) : inspection.kind === "video" && assetUrl && !mediaFailed ? (
+          <video
+            key={assetUrl}
+            src={assetUrl}
+            muted
+            loop
+            autoPlay
+            playsInline
+            onError={() => setMediaFailed(true)}
+            className="h-full w-full object-cover"
+          />
+        ) : inspection.kind === "image" && assetUrl && !mediaFailed ? (
+          <img
+            src={assetUrl}
+            alt={inspection.title}
+            onError={() => setMediaFailed(true)}
             className="h-full w-full object-cover"
           />
         ) : (
@@ -118,6 +153,13 @@ export function InspectorPanel({
             <span className="text-xs font-medium">{kindLabel(inspection.kind)} preview unavailable</span>
           </div>
         )}
+
+        {isActiveOnScope ? (
+          <span className="glass-chrome absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-white/20 px-2.5 py-1 text-[11px] font-medium text-foreground">
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
+            Active on {targetLabel(scope)}
+          </span>
+        ) : null}
       </div>
 
       <div className="space-y-4 p-4">
@@ -137,7 +179,7 @@ export function InspectorPanel({
                     className={`flex size-8 items-center justify-center rounded-[var(--radius-sm)] border transition-colors ${
                       isFavorite
                         ? "border-warning/40 bg-warning-tint text-warning"
-                        : "border-border bg-surface-1 text-muted-foreground hover:text-foreground"
+                        : "border-border bg-surface-1/70 text-muted-foreground hover:text-foreground"
                     }`}
                     title={isFavorite ? "Favorited" : "Favorite"}
                   >
@@ -148,7 +190,7 @@ export function InspectorPanel({
                     aria-label={inPlaylist ? "Already in playlist" : "Add to playlist"}
                     disabled={inPlaylist}
                     onClick={() => onAddToPlaylist(savedItem)}
-                    className="flex size-8 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-1 text-muted-foreground hover:text-foreground disabled:opacity-50"
+                    className="flex size-8 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-1/70 text-muted-foreground hover:text-foreground disabled:opacity-50"
                     title={inPlaylist ? "In playlist" : "Add to playlist"}
                   >
                     {inPlaylist ? <IconCheck size={14} /> : <IconPlus size={14} />}
@@ -158,11 +200,11 @@ export function InspectorPanel({
             </div>
           </div>
 
-          <h2 className="mt-2.5 text-base font-semibold tracking-tight text-foreground break-words">
+          <h2 className="mt-2.5 break-words text-base font-semibold tracking-tight text-foreground">
             {inspection.title}
           </h2>
           {inspection.description ? (
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground line-clamp-3">
+            <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-muted-foreground">
               {inspection.description}
             </p>
           ) : null}
@@ -196,7 +238,9 @@ export function InspectorPanel({
               ? "Select a playable file"
               : applyPending
                 ? "Applying..."
-                : `Apply to ${targetLabel(scope)}`}
+                : isActiveOnScope
+                  ? "Apply updated tuning"
+                  : `Apply to ${targetLabel(scope)}`}
           </span>
         </Button>
 
