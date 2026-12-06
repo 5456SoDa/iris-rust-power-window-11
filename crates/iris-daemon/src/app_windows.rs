@@ -764,9 +764,7 @@ impl App {
         self.webs.remove(&monitor.device_name);
         let window =
             DesktopWindow::open(monitor.x, monitor.y, monitor.width_px, monitor.height_px)?;
-        if let Err(err) = window.attach_desktop() {
-            tracing::warn!("workerw injection: {err}");
-        }
+        window.attach_desktop()?;
         let native = window.handle();
         let width = monitor.width_px.max(1);
         let height = monitor.height_px.max(1);
