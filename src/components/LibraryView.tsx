@@ -6,11 +6,12 @@ import {
   libraryThumbnails,
   listLibrary,
 } from "../api";
-import type { LibraryViewMode } from "../settings";
+import type { LibraryViewMode, SavedWallpaper } from "../settings";
 import type { Inspection, LibraryEntry, WallpaperStatus } from "../types";
 import { isPlayableKind, kindLabel, wallpaperDisplayTitle } from "../types";
 import {
   IconCheck,
+  IconChevronRight,
   IconClose,
   IconFolder,
   IconFolderUp,
@@ -34,7 +35,7 @@ import {
 interface LibraryViewProps {
   selectedPath: string | null;
   initialPath: string;
-  favoritePaths: string[];
+  favorites: SavedWallpaper[];
   activeWallpapers: WallpaperStatus[];
   viewMode: LibraryViewMode;
   onChangeViewMode: (mode: LibraryViewMode) => void;
@@ -47,6 +48,7 @@ interface LibraryViewProps {
 }
 
 type KindFilter = "all" | "package" | "scene" | "video" | "image" | "favorites";
+type SortMode = "folders" | "name" | "kind";
 
 const FILTER_ORDER: { value: KindFilter; label: string }[] = [
   { value: "all", label: "All" },
@@ -57,10 +59,34 @@ const FILTER_ORDER: { value: KindFilter; label: string }[] = [
   { value: "favorites", label: "Favorites" },
 ];
 
+function buildBreadcrumbs(path: string): { label: string; path: string }[] {
+  if (!path) return [];
+  if (path.startsWith("/")) {
+    const parts = path.split("/").filter(Boolean);
+    const crumbs: { label: string; path: string }[] = [{ label: "/", path: "/" }];
+    let acc = "";
+    for (const part of parts) {
+      acc += `/${part}`;
+      crumbs.push({ label: part, path: acc });
+    }
+    return crumbs.slice(-4);
+  }
+  const normalized = path.replace(/\//g, "\\");
+  const parts = normalized.split("\\").filter(Boolean);
+  const crumbs: { label: string; path: string }[] = [];
+  let acc = "";
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]!;
+    acc = i === 0 ? `${part}\\` : `${acc.replace(/\\$/, "")}\\${part}`;
+    crumbs.push({ label: part, path: acc });
+  }
+  return crumbs.slice(-4);
+}
+
 export function LibraryView({
   selectedPath,
   initialPath,
-  favoritePaths,
+  favorites,
   activeWallpapers,
   viewMode,
   onChangeViewMode,
@@ -73,10 +99,12 @@ export function LibraryView({
 }: LibraryViewProps) {
   const [folder, setFolder] = useState(initialPath);
   const [pathInput, setPathInput] = useState(initialPath);
+  const [editingPath, setEditingPath] = useState(false);
   const [parentFolder, setParentFolder] = useState<string | null>(null);
   const [entries, setEntries] = useState<LibraryEntry[]>([]);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [filter, setFilter] = useState<KindFilter>("all");
+  const [sortMode, setSortMode] = useState<SortMode>("folders");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +115,10 @@ export function LibraryView({
   const [slideInterval, setSlideInterval] = useState("5");
   const [slideUnit, setSlideUnit] = useState<"seconds" | "minutes">("minutes");
 
-  const favoriteSet = useMemo(() => new Set(favoritePaths), [favoritePaths]);
+  const favoriteSet = useMemo(
+    () => new Set(favorites.map((item) => item.path)),
+    [favorites],
+  );
   const activePathSet = useMemo(() => {
     const paths = new Set<string>();
     for (const row of activeWallpapers) {
@@ -99,23 +130,11 @@ export function LibraryView({
   const thumbsRef = useRef(thumbs);
   thumbsRef.current = thumbs;
 
-  const openFolder = useCallback(async (targetPath: string) => {
-    setLoading(true);
-    setError(null);
-    setPicked([]);
-    setLastPickedPath(null);
-    try {
-      const resolvedPath = targetPath.trim() || (await defaultLibraryPath());
-      const listing = await listLibrary(resolvedPath);
-      setFolder(listing.path);
-      setPathInput(listing.path);
-      setParentFolder(listing.parent);
-      setEntries(listing.entries);
-
-      // Batch thumbnail loading for image assets (backend allows max 48 paths per call)
-      const imagePaths = listing.entries
-        .filter((entry) => entry.kind === "image")
-        .map((entry) => entry.path);
+  const hydrateThumbs = useCallback(async (items: LibraryEntry[], reset: boolean) => {
+    const imagePaths = items
+      .filter((entry) => entry.kind === "image" && (reset || !thumbsRef.current[entry.path]))
+      .map((entry) => entry.path);
+    if (reset) {
       const nextThumbs: Record<string, string> = {};
       for (let i = 0; i < Math.min(imagePaths.length, 96); i += 48) {
         const chunk = imagePaths.slice(i, i + 48);
@@ -123,47 +142,80 @@ export function LibraryView({
         try {
           const loaded = await libraryThumbnails(chunk);
           for (const row of loaded) {
-            if (row.preview_data_url) {
-              nextThumbs[row.path] = row.preview_data_url;
-            }
+            if (row.preview_data_url) nextThumbs[row.path] = row.preview_data_url;
           }
         } catch {
           // Non-fatal thumbnail decode failures leave icon fallback cleanly.
         }
       }
       setThumbs(nextThumbs);
-
-      // Concurrency-limited preview inspection for packages and scene folders (first 16)
-      const richAssets = listing.entries
-        .filter((entry) => entry.kind === "package" || entry.kind === "scene")
-        .slice(0, 16);
-      if (richAssets.length > 0) {
-        let cursor = 0;
-        const worker = async () => {
-          while (cursor < richAssets.length) {
-            const current = richAssets[cursor++];
-            if (!current || thumbsRef.current[current.path]) continue;
-            try {
-              const info = await inspectPackage(current.path);
-              if (info.preview_data_url) {
-                setThumbs((prev) => ({
-                  ...prev,
-                  [current.path]: info.preview_data_url!,
-                }));
-              }
-            } catch {
-              // Skip unreadable packages silently.
-            }
+    } else if (imagePaths.length > 0) {
+      try {
+        const loaded = await libraryThumbnails(imagePaths.slice(0, 48));
+        setThumbs((prev) => {
+          const next = { ...prev };
+          for (const row of loaded) {
+            if (row.preview_data_url) next[row.path] = row.preview_data_url;
           }
-        };
-        void Promise.all([worker(), worker(), worker()]);
+          return next;
+        });
+      } catch {
+        // Ignore single failures.
       }
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setLoading(false);
+    }
+
+    const richAssets = items
+      .filter(
+        (entry) =>
+          (entry.kind === "package" || entry.kind === "scene") &&
+          (reset || !thumbsRef.current[entry.path]),
+      )
+      .slice(0, 16);
+    if (richAssets.length > 0) {
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < richAssets.length) {
+          const current = richAssets[cursor++];
+          if (!current || (!reset && thumbsRef.current[current.path])) continue;
+          try {
+            const info = await inspectPackage(current.path);
+            if (info.preview_data_url) {
+              setThumbs((prev) => ({
+                ...prev,
+                [current.path]: info.preview_data_url!,
+              }));
+            }
+          } catch {
+            // Skip unreadable packages silently.
+          }
+        }
+      };
+      void Promise.all([worker(), worker(), worker()]);
     }
   }, []);
+
+  const openFolder = useCallback(
+    async (targetPath: string) => {
+      setLoading(true);
+      setError(null);
+      setPicked([]);
+      setLastPickedPath(null);
+      try {
+        const resolvedPath = targetPath.trim() || (await defaultLibraryPath());
+        const listing = await listLibrary(resolvedPath);
+        setFolder(listing.path);
+        setPathInput(listing.path);
+        setParentFolder(listing.parent);
+        setEntries(listing.entries);
+        await hydrateThumbs(listing.entries, true);
+      } catch (err) {
+        setError(errorText(err));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [hydrateThumbs],
+  );
 
   useEffect(() => {
     let active = true;
@@ -183,6 +235,17 @@ export function LibraryView({
     };
   }, [initialPath, openFolder]);
 
+  // Hydrate thumbnails for cross-folder favorites when viewing Favorites tab
+  useEffect(() => {
+    if (filter !== "favorites" || favorites.length === 0) return;
+    const favEntries: LibraryEntry[] = favorites.map((item) => ({
+      path: item.path,
+      name: item.title,
+      kind: item.kind,
+    }));
+    void hydrateThumbs(favEntries, false);
+  }, [filter, favorites, hydrateThumbs]);
+
   const counts = useMemo(() => {
     const tally: Record<KindFilter, number> = {
       all: entries.length,
@@ -190,34 +253,55 @@ export function LibraryView({
       scene: 0,
       video: 0,
       image: 0,
-      favorites: 0,
+      favorites: favorites.length,
     };
     for (const entry of entries) {
       if (entry.kind === "package") tally.package += 1;
       else if (entry.kind === "scene") tally.scene += 1;
       else if (entry.kind === "video") tally.video += 1;
       else if (entry.kind === "image") tally.image += 1;
-      if (favoriteSet.has(entry.path)) tally.favorites += 1;
     }
     return tally;
-  }, [entries, favoriteSet]);
+  }, [entries, favorites.length]);
 
   const visible = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return entries.filter((entry) => {
-      if (filter === "favorites" && !favoriteSet.has(entry.path)) return false;
-      if (filter !== "all" && filter !== "favorites" && entry.kind !== filter) return false;
-      if (query && !entry.name.toLowerCase().includes(query)) return false;
-      return true;
+    const base: LibraryEntry[] =
+      filter === "favorites"
+        ? favorites.map((fav) => ({
+            path: fav.path,
+            name: fav.title,
+            kind: fav.kind,
+          }))
+        : entries.filter((entry) => filter === "all" || entry.kind === filter);
+
+    const filtered = query
+      ? base.filter((entry) => entry.name.toLowerCase().includes(query))
+      : base.slice();
+
+    filtered.sort((a, b) => {
+      if (sortMode === "folders") {
+        const aDir = a.kind === "directory" ? 0 : 1;
+        const bDir = b.kind === "directory" ? 0 : 1;
+        if (aDir !== bDir) return aDir - bDir;
+      } else if (sortMode === "kind") {
+        const kindCmp = a.kind.localeCompare(b.kind);
+        if (kindCmp !== 0) return kindCmp;
+      }
+      return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
     });
-  }, [entries, filter, favoriteSet, search]);
+
+    return filtered;
+  }, [entries, favorites, filter, search, sortMode]);
 
   const images = useMemo(() => visible.filter((e) => e.kind === "image"), [visible]);
   const pickedSet = useMemo(() => new Set(picked), [picked]);
   const allImagesPicked = images.length > 0 && images.every((img) => pickedSet.has(img.path));
+  const breadcrumbs = useMemo(() => buildBreadcrumbs(folder), [folder]);
 
   async function selectEntry(entry: LibraryEntry) {
     if (entry.kind === "directory") {
+      setFilter("all");
       await openFolder(entry.path);
       return;
     }
@@ -251,7 +335,7 @@ export function LibraryView({
   }
 
   function handleStartSlideshow() {
-    const chosen = entries.filter((e) => e.kind === "image" && pickedSet.has(e.path));
+    const chosen = visible.filter((e) => e.kind === "image" && pickedSet.has(e.path));
     if (chosen.length === 0) return;
     const raw = Number(slideInterval);
     const val = Number.isFinite(raw) && raw > 0 ? raw : 1;
@@ -263,19 +347,25 @@ export function LibraryView({
 
   return (
     <div className="space-y-4">
-      {/* Folder address & quick navigation */}
+      {/* Glass Folder Address & Breadcrumbs Bar */}
       <form
         onSubmit={(event) => {
           event.preventDefault();
+          setEditingPath(false);
+          setFilter("all");
           void openFolder(pathInput.trim());
         }}
-        className="flex flex-wrap items-center gap-2 rounded-[var(--radius-lg)] border border-border bg-card p-2.5 shadow-(--shadow-card)"
+        className="glass-panel flex flex-wrap items-center gap-2 rounded-[var(--radius-lg)] border p-2.5"
       >
         <Button
           variant="ghost"
           size="sm"
           disabled={!parentFolder || loading}
-          onClick={() => parentFolder && void openFolder(parentFolder)}
+          onClick={() => {
+            if (!parentFolder) return;
+            setFilter("all");
+            void openFolder(parentFolder);
+          }}
           title="Parent folder"
           aria-label="Go to parent folder"
         >
@@ -288,6 +378,7 @@ export function LibraryView({
           disabled={loading}
           onClick={async () => {
             try {
+              setFilter("all");
               const def = await defaultLibraryPath();
               await openFolder(def);
             } catch (err) {
@@ -298,19 +389,77 @@ export function LibraryView({
         >
           Default
         </Button>
-        <div className="relative min-w-[200px] flex-1">
-          <input
-            aria-label="Library folder path"
-            value={pathInput}
-            onChange={(event) => setPathInput(event.currentTarget.value)}
-            placeholder="/path/to/wallpapers"
-            spellCheck={false}
-            className="h-8 w-full rounded-[var(--radius-sm)] border border-border bg-input px-3 font-mono text-xs text-foreground"
-          />
-        </div>
-        <Button type="submit" variant="secondary" size="sm" disabled={loading}>
-          Open
-        </Button>
+
+        {editingPath || breadcrumbs.length === 0 ? (
+          <>
+            <div className="relative min-w-[200px] flex-1">
+              <input
+                aria-label="Library folder path"
+                value={pathInput}
+                onChange={(event) => setPathInput(event.currentTarget.value)}
+                placeholder="/path/to/wallpapers"
+                spellCheck={false}
+                className="h-8 w-full rounded-[var(--radius-sm)] border border-border bg-input px-3 font-mono text-xs text-foreground"
+              />
+            </div>
+            <Button type="submit" variant="secondary" size="sm" disabled={loading}>
+              Open
+            </Button>
+            {breadcrumbs.length > 0 ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setPathInput(folder);
+                  setEditingPath(false);
+                }}
+              >
+                Cancel
+              </Button>
+            ) : null}
+          </>
+        ) : (
+          <div className="flex min-w-[200px] flex-1 items-center justify-between gap-2 overflow-hidden rounded-[var(--radius-sm)] border border-border bg-surface-2/50 px-2.5 py-1">
+            <nav aria-label="Folder breadcrumbs" className="flex min-w-0 items-center gap-1 overflow-x-auto">
+              {breadcrumbs.map((crumb, index) => {
+                const isLast = index === breadcrumbs.length - 1;
+                return (
+                  <span key={crumb.path} className="inline-flex shrink-0 items-center gap-1">
+                    {index > 0 ? (
+                      <IconChevronRight size={12} className="text-muted-foreground" />
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={loading || isLast}
+                      onClick={() => {
+                        setFilter("all");
+                        void openFolder(crumb.path);
+                      }}
+                      className={`rounded px-1.5 py-0.5 font-mono text-xs transition-colors ${
+                        isLast
+                          ? "font-medium text-foreground"
+                          : "text-muted-foreground hover:bg-surface-3 hover:text-foreground"
+                      }`}
+                    >
+                      {crumb.label}
+                    </button>
+                  </span>
+                );
+              })}
+            </nav>
+            <button
+              type="button"
+              onClick={() => {
+                setPathInput(folder);
+                setEditingPath(true);
+              }}
+              className="shrink-0 rounded px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-primary-tint"
+            >
+              Edit
+            </button>
+          </div>
+        )}
+
         <Button
           variant="ghost"
           size="sm"
@@ -323,10 +472,10 @@ export function LibraryView({
         </Button>
       </form>
 
-      {/* Search & filter toolbar */}
+      {/* Search, Filter & Sort Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-56 sm:w-64">
+          <div className="relative w-52 sm:w-60">
             <IconSearch
               size={14}
               className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
@@ -334,11 +483,11 @@ export function LibraryView({
             <input
               ref={searchInputRef}
               type="search"
-              aria-label="Filter folder contents"
+              aria-label="Filter items"
               placeholder="Filter items... ( / )"
               value={search}
               onChange={(event) => setSearch(event.currentTarget.value)}
-              className="h-8 w-full rounded-[var(--radius-md)] border border-border bg-card pr-7 pl-8 text-xs text-foreground placeholder:text-muted-foreground"
+              className="h-8 w-full rounded-[var(--radius-md)] border border-border bg-input pr-7 pl-8 text-xs text-foreground placeholder:text-muted-foreground"
             />
             {search ? (
               <button
@@ -377,7 +526,21 @@ export function LibraryView({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="sr-only">Sort order</span>
+            <select
+              aria-label="Sort library items"
+              value={sortMode}
+              onChange={(event) => setSortMode(event.currentTarget.value as SortMode)}
+              className="h-8 rounded-[var(--radius-sm)] border border-border bg-input px-2 text-xs text-foreground"
+            >
+              <option value="folders">Folders first</option>
+              <option value="name">Name (A–Z)</option>
+              <option value="kind">By type</option>
+            </select>
+          </label>
+
           {images.length > 0 ? (
             <Button
               variant={slideshowMode ? "primary" : "outline"}
@@ -406,7 +569,7 @@ export function LibraryView({
 
       {/* Multi-select Image Slideshow bar */}
       {slideshowMode ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-primary/30 bg-primary-tint px-4 py-3">
+        <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-primary/35 bg-primary-tint px-4 py-3">
           <div>
             <p className="text-sm font-semibold text-foreground">
               Image slideshow builder
@@ -432,7 +595,7 @@ export function LibraryView({
                 inputMode="numeric"
                 value={slideInterval}
                 onChange={(event) => setSlideInterval(event.currentTarget.value)}
-                className="h-8 w-16 rounded-[var(--radius-sm)] border border-border bg-card px-2 text-center tabular-nums text-xs text-foreground"
+                className="h-8 w-16 rounded-[var(--radius-sm)] border border-border bg-input px-2 text-center tabular-nums text-xs text-foreground"
               />
               <select
                 aria-label="Slideshow interval unit"
@@ -440,7 +603,7 @@ export function LibraryView({
                 onChange={(event) =>
                   setSlideUnit(event.currentTarget.value === "seconds" ? "seconds" : "minutes")
                 }
-                className="h-8 rounded-[var(--radius-sm)] border border-border bg-card px-2 text-xs text-foreground"
+                className="h-8 rounded-[var(--radius-sm)] border border-border bg-input px-2 text-xs text-foreground"
               >
                 <option value="seconds">sec</option>
                 <option value="minutes">min</option>
@@ -461,7 +624,7 @@ export function LibraryView({
         </div>
       ) : null}
 
-      {error ? (
+      {error && filter !== "favorites" ? (
         <ErrorBanner
           title="Could not open folder"
           message={error}
@@ -474,12 +637,12 @@ export function LibraryView({
       ) : null}
 
       {/* Main Content Region */}
-      {loading ? (
+      {loading && filter !== "favorites" ? (
         <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={idx}
-              className="overflow-hidden rounded-[var(--radius-lg)] border border-border bg-card"
+              className="glass-panel overflow-hidden rounded-[var(--radius-lg)] border"
             >
               <div className="aspect-video animate-pulse bg-surface-2" />
               <div className="space-y-2 p-3">
@@ -489,21 +652,25 @@ export function LibraryView({
             </div>
           ))}
         </div>
-      ) : error && entries.length === 0 ? null : visible.length === 0 ? (
+      ) : error && entries.length === 0 && filter !== "favorites" ? null : visible.length === 0 ? (
         <EmptyState
-          icon={<IconFolder size={20} />}
+          icon={filter === "favorites" ? <IconStar size={20} /> : <IconFolder size={20} />}
           title={
-            entries.length === 0
-              ? "This folder is empty"
-              : "No matching wallpapers"
+            filter === "favorites"
+              ? "No favorites saved yet"
+              : entries.length === 0
+                ? "This folder is empty"
+                : "No matching wallpapers"
           }
           description={
-            entries.length === 0
-              ? "Drop packages, scene directories, videos, or images into this window, or navigate to a folder containing wallpapers."
-              : "Try clearing the search query or switching to a broader media filter."
+            filter === "favorites"
+              ? "Star any wallpaper from a library card or inspector to pin it here across folders."
+              : entries.length === 0
+                ? "Drop packages, scene directories, videos, or images into this window, or navigate to a folder containing wallpapers."
+                : "Try clearing the search query or switching to a broader media filter."
           }
           action={
-            entries.length > 0 ? (
+            filter === "favorites" || entries.length > 0 ? (
               <Button
                 variant="secondary"
                 size="sm"
@@ -512,7 +679,7 @@ export function LibraryView({
                   setFilter("all");
                 }}
               >
-                Reset filters
+                Show all items
               </Button>
             ) : undefined
           }
@@ -530,10 +697,10 @@ export function LibraryView({
             return (
               <div
                 key={entry.path}
-                className={`group flex flex-col overflow-hidden rounded-[var(--radius-lg)] border bg-card transition-[border-color,box-shadow] duration-150 ${
+                className={`glass-panel group flex flex-col overflow-hidden rounded-[var(--radius-lg)] border transition-[border-color,box-shadow,transform] duration-150 ${
                   isSelected
-                    ? "border-primary ring-1 ring-primary shadow-sm"
-                    : "border-border shadow-(--shadow-card) hover:border-border-strong"
+                    ? "border-primary ring-1 ring-primary"
+                    : "hover:border-border-strong"
                 }`}
               >
                 <button
@@ -548,7 +715,7 @@ export function LibraryView({
                   onDoubleClick={() => {
                     if (!slideshowMode && playable) onApplyEntry(entry);
                   }}
-                  className="relative aspect-video w-full overflow-hidden bg-surface-2 text-left"
+                  className="relative aspect-video w-full overflow-hidden bg-surface-2/80 text-left"
                 >
                   {thumb ? (
                     <img
@@ -565,8 +732,8 @@ export function LibraryView({
                   )}
 
                   {isActive ? (
-                    <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-[var(--radius-sm)] bg-black/75 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-xs">
-                      <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-400" />
+                    <span className="glass-chrome absolute top-2 left-2 inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-white/20 px-2 py-0.5 text-[11px] font-medium text-foreground">
+                      <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
                       Active
                     </span>
                   ) : null}
@@ -590,7 +757,7 @@ export function LibraryView({
                       type="button"
                       onClick={() => void selectEntry(entry)}
                       className="block w-full truncate text-left text-sm font-medium text-foreground hover:text-primary"
-                      title={entry.name}
+                      title={entry.path}
                     >
                       {wallpaperDisplayTitle(entry.name)}
                     </button>
@@ -609,7 +776,7 @@ export function LibraryView({
                         className={`flex size-7 items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
                           isFav
                             ? "text-warning"
-                            : "text-muted-foreground opacity-60 hover:bg-surface-2 hover:text-foreground hover:opacity-100"
+                            : "text-muted-foreground opacity-65 hover:bg-surface-2 hover:text-foreground hover:opacity-100"
                         }`}
                       >
                         <IconStar size={14} filled={isFav} />
@@ -620,7 +787,7 @@ export function LibraryView({
                         disabled={applyPending}
                         onClick={() => onApplyEntry(entry)}
                         title="Apply immediately"
-                        className="flex size-7 items-center justify-center rounded-[var(--radius-sm)] bg-surface-2 text-foreground transition-colors hover:bg-primary hover:text-primary-foreground disabled:opacity-45"
+                        className="flex size-7 items-center justify-center rounded-[var(--radius-sm)] bg-surface-2/80 text-foreground transition-colors hover:bg-primary hover:text-primary-foreground disabled:opacity-45"
                       >
                         <IconPlay size={12} />
                       </button>
@@ -632,8 +799,7 @@ export function LibraryView({
           })}
         </div>
       ) : (
-        /* Compact tabular list mode */
-        <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-border bg-card shadow-(--shadow-card)">
+        <div className="glass-panel overflow-x-auto rounded-[var(--radius-lg)] border">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-border bg-surface-2/60 text-xs font-medium text-muted-foreground">
@@ -670,7 +836,7 @@ export function LibraryView({
                         className="flex items-center gap-2.5 text-left font-medium text-foreground hover:text-primary"
                       >
                         <IconKind kind={entry.kind} size={16} />
-                        <span className="truncate max-w-[320px]">{entry.name}</span>
+                        <span className="max-w-[320px] truncate">{entry.name}</span>
                       </button>
                     </td>
                     <td className="px-3 py-2.5 text-xs text-muted-foreground">
