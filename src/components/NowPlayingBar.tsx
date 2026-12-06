@@ -53,7 +53,7 @@ export function NowPlayingBar({
   const activeTitle = status ? wallpaperDisplayTitle(status.id) : "No wallpaper assigned";
 
   return (
-    <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-4 py-2.5 lg:px-6">
+    <footer className="glass-chrome flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-2.5 lg:px-6">
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
           {isFailed ? (
