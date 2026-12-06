@@ -63,7 +63,7 @@ export function ImportLink({ onImported, onApplyImported }: ImportLinkProps) {
     <div className="mx-auto max-w-3xl space-y-6">
       <form
         onSubmit={(event) => void onSubmit(event)}
-        className="space-y-4 rounded-[var(--radius-lg)] border border-border bg-card p-6 shadow-(--shadow-card)"
+        className="glass-panel space-y-4 rounded-[var(--radius-lg)] border p-6"
       >
         <div>
           <h2 className="text-base font-semibold text-foreground">Download direct media URL</h2>
@@ -113,7 +113,7 @@ export function ImportLink({ onImported, onApplyImported }: ImportLinkProps) {
       </form>
 
       {result ? (
-        <section className="overflow-hidden rounded-[var(--radius-lg)] border border-success/40 bg-card shadow-(--shadow-card)">
+        <section className="glass-panel overflow-hidden rounded-[var(--radius-lg)] border border-success/40">
           <div className="flex items-center justify-between gap-3 border-b border-border bg-success-tint px-5 py-3">
             <span className="flex items-center gap-2 text-sm font-semibold text-success">
               <IconCheckCircle size={16} />
@@ -160,7 +160,7 @@ export function ImportLink({ onImported, onApplyImported }: ImportLinkProps) {
         </section>
       ) : null}
 
-      <section className="rounded-[var(--radius-lg)] border border-border bg-card/70 p-5 text-xs text-muted-foreground">
+      <section className="glass-panel rounded-[var(--radius-lg)] border p-5 text-xs text-muted-foreground">
         <h3 className="text-sm font-semibold text-foreground">Download requirements</h3>
         <ul className="mt-2.5 list-disc space-y-1.5 pl-4 leading-relaxed">
           <li>Only HTTPS direct file URLs up to 512 MB are allowed; redirects are checked per hop.</li>
