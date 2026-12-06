@@ -57,11 +57,7 @@ pub fn target_child_workerw(children: &[TopLevelWindow]) -> Option<u64> {
             past_defview = true;
         }
     }
-    if past_defview {
-        None
-    } else {
-        fallback
-    }
+    fallback
 }
 
 /// Reparent `hwnd` onto the WorkerW behind the desktop icons.
@@ -82,7 +78,9 @@ pub fn embed_window(hwnd: isize) -> Result<(), Error> {
 pub fn parent_under_desktop(child: isize) -> Result<(), Error> {
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowRect, SetParent, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+        GetWindowLongPtrW, GetWindowRect, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+        GWL_STYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+        SW_SHOWNA, WS_CHILD, WS_POPUP,
     };
 
     let parent = find_wallpaper_workerw()?;
@@ -95,6 +93,17 @@ pub fn parent_under_desktop(child: isize) -> Result<(), Error> {
     // writes local stack RECTs before `SetParent` changes coordinate spaces.
     let have_child = unsafe { GetWindowRect(child_hwnd, &mut child_rect) }.is_ok();
     let have_parent = unsafe { GetWindowRect(parent_hwnd, &mut parent_rect) }.is_ok();
+
+    // SAFETY: `parent_hwnd` is a live WorkerW shell window; ensure it is shown
+    // without activation so child surfaces inside it remain visible.
+    let _ = unsafe { ShowWindow(parent_hwnd, SW_SHOWNA) };
+
+    // SAFETY: Win32 requires clearing WS_POPUP and setting WS_CHILD when
+    // reparenting a top-level popup under a desktop WorkerW host.
+    let style = unsafe { GetWindowLongPtrW(child_hwnd, GWL_STYLE) };
+    let child_style = (style & !(WS_POPUP.0 as isize)) | (WS_CHILD.0 as isize);
+    let _ = unsafe { SetWindowLongPtrW(child_hwnd, GWL_STYLE, child_style) };
+
     // SAFETY: `child_hwnd` and `parent_hwnd` are live HWNDs; SetParent does
     // not free either window. The caller drops the wgpu surface before the
     // child HWND is destroyed.
@@ -112,7 +121,19 @@ pub fn parent_under_desktop(child: isize) -> Result<(), Error> {
                 local_y,
                 0,
                 0,
-                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            )
+        };
+    } else {
+        let _ = unsafe {
+            SetWindowPos(
+                child_hwnd,
+                HWND(std::ptr::null_mut()),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
             )
         };
     }
