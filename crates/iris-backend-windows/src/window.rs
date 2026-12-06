@@ -238,14 +238,15 @@ fn create_window(
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{HINSTANCE, HWND};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, HMENU, WINDOW_EX_STYLE, WS_POPUP, WS_VISIBLE,
+        CreateWindowExW, HMENU, WINDOW_EX_STYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+        WS_VISIBLE,
     };
 
     let instance = register_class()?;
-    let style = if visible {
-        WS_POPUP | WS_VISIBLE
+    let (style, ex_style) = if visible {
+        (WS_POPUP | WS_VISIBLE, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
     } else {
-        WS_POPUP
+        (WS_POPUP, WINDOW_EX_STYLE(0))
     };
     // SAFETY: CLASS_NAME is a static null-terminated UTF-16 class registered
     // above. The module handle is the one passed to RegisterClassExW. The
@@ -254,7 +255,7 @@ fn create_window(
     // until DestroyWindow in Drop.
     let hwnd = unsafe {
         CreateWindowExW(
-            WINDOW_EX_STYLE(0),
+            ex_style,
             PCWSTR(CLASS_NAME.as_ptr()),
             PCWSTR(CLASS_NAME.as_ptr()),
             style,
