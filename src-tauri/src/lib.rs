@@ -37,6 +37,7 @@ pub fn run() {
             commands::default_library_path,
             commands::library_thumbnails,
             commands::ensure_daemon,
+            commands::shutdown_daemon,
             commands::set_pointer_command,
             commands::get_telemetry_command,
             gnome::gnome_extension_status,
