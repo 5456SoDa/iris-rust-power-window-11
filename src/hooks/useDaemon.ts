@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ensureDaemon, errorText, fetchMonitors, fetchStatus, fetchTelemetry } from "../api";
+import {
+  ensureDaemon,
+  errorText,
+  fetchMonitors,
+  fetchStatus,
+  fetchTelemetry,
+  shutdownDaemon,
+} from "../api";
 import type { MonitorInfo, TelemetryReport, WallpaperStatus } from "../types";
 
 export interface DaemonState {
@@ -14,6 +21,7 @@ export interface DaemonState {
   error: string | null;
   refresh: () => Promise<void>;
   reconnect: () => Promise<boolean>;
+  stop: () => Promise<boolean>;
 }
 
 const HISTORY_LIMIT = 28;
@@ -66,6 +74,24 @@ export function useDaemon(): DaemonState {
     }
   }, [refresh]);
 
+  const stop = useCallback(async () => {
+    setReconnecting(true);
+    try {
+      await shutdownDaemon();
+      if (mounted.current) {
+        setRunning(false);
+        setWallpapers([]);
+        setError(null);
+      }
+      return true;
+    } catch (err) {
+      if (mounted.current) setError(errorText(err));
+      return false;
+    } finally {
+      if (mounted.current) setReconnecting(false);
+    }
+  }, []);
+
   useEffect(() => {
     mounted.current = true;
     let cancelled = false;
@@ -100,11 +126,11 @@ export function useDaemon(): DaemonState {
   }, [refresh]);
 
   useEffect(() => {
-    let stop = false;
+    let stopTelemetry = false;
     const pollTelemetry = () => {
       fetchTelemetry()
         .then((sample) => {
-          if (stop) return;
+          if (stopTelemetry) return;
           setTelemetry(sample);
           const cpuPct = Math.max(0, Math.min(100, Math.round(sample.cpu * 100)));
           const ramPct = Math.max(0, Math.min(100, Math.round(sample.ram_fraction * 100)));
@@ -112,14 +138,14 @@ export function useDaemon(): DaemonState {
           setRamHistory((prev) => [...prev.slice(-(HISTORY_LIMIT - 1)), ramPct]);
         })
         .catch(() => {
-          if (!stop) setTelemetry(null);
+          if (!stopTelemetry) setTelemetry(null);
         });
     };
 
     pollTelemetry();
     const id = window.setInterval(pollTelemetry, 1000);
     return () => {
-      stop = true;
+      stopTelemetry = true;
       window.clearInterval(id);
     };
   }, []);
@@ -136,5 +162,6 @@ export function useDaemon(): DaemonState {
     error,
     refresh,
     reconnect,
+    stop,
   };
 }
