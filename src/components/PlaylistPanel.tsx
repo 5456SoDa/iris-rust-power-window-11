@@ -1,6 +1,7 @@
 import type { ManagerSettings, SavedWallpaper } from "../settings";
 import { kindLabel } from "../types";
 import {
+  IconCheck,
   IconChevronDown,
   IconChevronUp,
   IconKind,
@@ -52,10 +53,10 @@ export function PlaylistPanel({
     onChange({ ...settings, ...partial });
   }
 
-  function addCurrent() {
-    if (!current || current.kind === "directory") return;
-    if (settings.playlist.some((item) => item.path === current.path)) return;
-    patch({ playlist: [...settings.playlist, current] });
+  function enqueue(item: SavedWallpaper) {
+    if (item.kind === "directory") return;
+    if (settings.playlist.some((entry) => entry.path === item.path)) return;
+    patch({ playlist: [...settings.playlist, item] });
   }
 
   function removeAt(index: number) {
@@ -73,15 +74,16 @@ export function PlaylistPanel({
     patch({ playlist: next });
   }
 
+  const playlistPaths = new Set(settings.playlist.map((item) => item.path));
   const canAddCurrent =
     Boolean(current) &&
     current?.kind !== "directory" &&
-    !settings.playlist.some((item) => item.path === current?.path);
+    !playlistPaths.has(current?.path ?? "");
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       {/* Scheduler controls */}
-      <section className="rounded-[var(--radius-lg)] border border-border bg-card p-5 shadow-(--shadow-card)">
+      <section className="glass-panel rounded-[var(--radius-lg)] border p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="text-base font-semibold text-foreground">Rotation schedule</h2>
@@ -149,7 +151,7 @@ export function PlaylistPanel({
                     className={`h-8 rounded-[var(--radius-sm)] border px-2.5 tabular-nums text-xs font-medium transition-colors ${
                       active
                         ? "border-primary bg-primary-tint text-primary"
-                        : "border-border bg-surface-1 text-muted-foreground hover:text-foreground"
+                        : "border-border bg-surface-1/70 text-muted-foreground hover:text-foreground"
                     }`}
                   >
                     {preset.label}
@@ -164,7 +166,7 @@ export function PlaylistPanel({
               variant="outline"
               size="sm"
               disabled={!canAddCurrent}
-              onClick={addCurrent}
+              onClick={() => current && enqueue(current)}
             >
               <IconPlus size={14} />
               <span>Add selected</span>
@@ -186,7 +188,8 @@ export function PlaylistPanel({
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-foreground">
-            Queue <span className="tabular-nums text-muted-foreground">({settings.playlist.length})</span>
+            Queue{" "}
+            <span className="tabular-nums text-muted-foreground">({settings.playlist.length})</span>
           </h2>
           {settings.playlist.length > 0 ? (
             <Button
@@ -203,10 +206,10 @@ export function PlaylistPanel({
           <EmptyState
             icon={<IconPlaylist size={20} />}
             title="Your playlist queue is empty"
-            description="Inspect a wallpaper in the Library and click Add to playlist, or build a multi-image slideshow directly from the Library toolbar."
+            description="Inspect a wallpaper in the Library and click Add to playlist, enqueue from Favorites or Recently Applied below, or start an image slideshow."
           />
         ) : (
-          <ol className="divide-y divide-border overflow-hidden rounded-[var(--radius-lg)] border border-border bg-card shadow-(--shadow-card)">
+          <ol className="glass-panel divide-y divide-border overflow-hidden rounded-[var(--radius-lg)] border">
             {settings.playlist.map((item, index) => {
               const isPlaying = activePath === item.path;
               return (
@@ -219,7 +222,7 @@ export function PlaylistPanel({
                   <span className="w-6 shrink-0 tabular-nums font-mono text-xs text-muted-foreground">
                     {String(index + 1).padStart(2, "0")}
                   </span>
-                  <div className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-2 text-muted-foreground">
+                  <div className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-2/80 text-muted-foreground">
                     <IconKind kind={item.kind} size={15} />
                   </div>
                   <div className="min-w-0 flex-1">
@@ -282,6 +285,42 @@ export function PlaylistPanel({
         )}
       </section>
 
+      {/* Quick-enqueue from Favorites */}
+      {settings.favorites.length > 0 ? (
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold text-foreground">Saved favorites</h2>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {settings.favorites.map((item) => {
+              const queued = playlistPaths.has(item.path);
+              return (
+                <div
+                  key={item.path}
+                  className="glass-panel flex items-center gap-2.5 rounded-[var(--radius-md)] border px-3.5 py-2.5"
+                >
+                  <div className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-surface-2/80 text-muted-foreground">
+                    <IconKind kind={item.kind} size={15} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-foreground">{item.title}</p>
+                    <p className="truncate text-xs text-muted-foreground">{kindLabel(item.kind)}</p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={queued}
+                    aria-label={queued ? `${item.title} in queue` : `Add ${item.title} to queue`}
+                    onClick={() => enqueue(item)}
+                  >
+                    {queued ? <IconCheck size={13} /> : <IconPlus size={13} />}
+                    <span>{queued ? "Queued" : "Queue"}</span>
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
       {/* Recent history */}
       {settings.recent.length > 0 ? (
         <section className="space-y-3">
@@ -292,24 +331,39 @@ export function PlaylistPanel({
             </Button>
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
-            {settings.recent.map((item) => (
-              <button
-                key={item.path}
-                type="button"
-                disabled={pending}
-                onClick={() => onPlay(item)}
-                className="flex items-center gap-3 rounded-[var(--radius-md)] border border-border bg-card px-3.5 py-2.5 text-left transition-colors hover:border-border-strong hover:bg-surface-2/60 disabled:opacity-50"
-              >
-                <div className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-surface-2 text-muted-foreground">
-                  <IconKind kind={item.kind} size={15} />
+            {settings.recent.map((item) => {
+              const queued = playlistPaths.has(item.path);
+              return (
+                <div
+                  key={item.path}
+                  className="glass-panel flex items-center gap-2 rounded-[var(--radius-md)] border px-3 py-2"
+                >
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => onPlay(item)}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[var(--radius-sm)] py-0.5 text-left transition-colors hover:text-primary disabled:opacity-50"
+                  >
+                    <div className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-surface-2/80 text-muted-foreground">
+                      <IconKind kind={item.kind} size={15} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-foreground">{item.title}</p>
+                      <p className="truncate text-xs text-muted-foreground">{kindLabel(item.kind)}</p>
+                    </div>
+                  </button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={queued}
+                    aria-label={queued ? `${item.title} in queue` : `Queue ${item.title}`}
+                    onClick={() => enqueue(item)}
+                  >
+                    {queued ? <IconCheck size={13} /> : <IconPlus size={13} />}
+                  </Button>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-foreground">{item.title}</p>
-                  <p className="truncate text-xs text-muted-foreground">{kindLabel(item.kind)}</p>
-                </div>
-                <IconPlay size={13} className="shrink-0 text-muted-foreground" />
-              </button>
-            ))}
+              );
+            })}
           </div>
         </section>
       ) : null}
