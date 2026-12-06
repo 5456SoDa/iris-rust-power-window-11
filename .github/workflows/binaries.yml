@@ -44,9 +44,15 @@ jobs:
             libxkbcommon-dev \
             libasound2-dev \
             libavcodec-dev \
+            libavdevice-dev \
+            libavfilter-dev \
             libavformat-dev \
             libavutil-dev \
-            libswscale-dev
+            libswresample-dev \
+            libswscale-dev \
+            libssl-dev \
+            libdbus-1-dev \
+            libxdo-dev
 
       - name: Point bindgen at libclang
         run: echo "LIBCLANG_PATH=$(llvm-config --libdir)" >> "$GITHUB_ENV"
@@ -55,6 +61,8 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Build the daemon
+        env:
+          PKG_CONFIG_PATH: /usr/lib/x86_64-linux-gnu/pkgconfig
         run: |
           cargo build --release -p iris-daemon --bin iris-daemon
           mkdir -p src-tauri/binaries
@@ -101,6 +109,7 @@ jobs:
           cp target/release/iris-daemon.exe src-tauri/binaries/iris-daemon-x86_64-pc-windows-msvc.exe
 
       - name: Build the manager
+        shell: bash
         run: bun run tauri build --bundles nsis --config '{"bundle":{"externalBin":["binaries/iris-daemon"]}}'
 
       - name: Upload Windows binaries
