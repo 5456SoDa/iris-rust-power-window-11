@@ -238,10 +238,12 @@ mod tests {
 
     #[test]
     fn bundled_metadata_has_a_version_and_uuid() {
-        assert_eq!(metadata_version(METADATA_JSON), Some(4));
+        assert_eq!(metadata_version(METADATA_JSON), Some(5));
         assert!(METADATA_JSON.contains(UUID));
         assert!(EXTENSION_JS.contains("Clutter.Clone"));
         assert!(EXTENSION_JS.contains("IrisWallpaper"));
+        assert!(EXTENSION_JS.contains("_isOverviewWindow"));
+        assert!(EXTENSION_JS.contains("set_clip"));
     }
 
     #[test]
