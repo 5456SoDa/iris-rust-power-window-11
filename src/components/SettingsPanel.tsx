@@ -11,13 +11,17 @@ import {
   type ThemeMode,
 } from "../settings";
 import type { ExtensionStatus, ScaleMode } from "../types";
-import { IconCheckCircle, IconRefresh } from "./ui/Icons";
+import { IconCheckCircle, IconRefresh, IconStop } from "./ui/Icons";
 import { Badge, Button, SegmentedControl, Switch } from "./ui/Primitives";
 
 interface SettingsPanelProps {
   settings: ManagerSettings;
   onChange: (next: ManagerSettings) => void;
   onNotify: (tone: "success" | "error" | "info", title: string, detail?: string) => void;
+  daemonRunning: boolean;
+  daemonBusy: boolean;
+  onRestartDaemon: () => Promise<void>;
+  onStopDaemon: () => Promise<void>;
 }
 
 const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
@@ -48,7 +52,15 @@ const BATTERY_PRESETS = [
   { label: "Same", value: "" },
 ];
 
-export function SettingsPanel({ settings, onChange, onNotify }: SettingsPanelProps) {
+export function SettingsPanel({
+  settings,
+  onChange,
+  onNotify,
+  daemonRunning,
+  daemonBusy,
+  onRestartDaemon,
+  onStopDaemon,
+}: SettingsPanelProps) {
   const [pathDraft, setPathDraft] = useState(settings.libraryPath);
   const [extStatus, setExtStatus] = useState<ExtensionStatus | null>(null);
   const [extBusy, setExtBusy] = useState(false);
@@ -101,7 +113,7 @@ export function SettingsPanel({ settings, onChange, onNotify }: SettingsPanelPro
   return (
     <div className="mx-auto max-w-4xl space-y-6 pb-6">
       {/* Appearance & Workspace */}
-      <section className="rounded-[var(--radius-lg)] border border-border bg-card p-6 shadow-(--shadow-card)">
+      <section className="glass-panel rounded-[var(--radius-lg)] border p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-foreground">Appearance & Workspace</h2>
@@ -161,7 +173,7 @@ export function SettingsPanel({ settings, onChange, onNotify }: SettingsPanelPro
       </section>
 
       {/* Playback & Audio Defaults */}
-      <section className="space-y-5 rounded-[var(--radius-lg)] border border-border bg-card p-6 shadow-(--shadow-card)">
+      <section className="glass-panel space-y-5 rounded-[var(--radius-lg)] border p-6">
         <div>
           <h2 className="text-base font-semibold text-foreground">Playback defaults</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
@@ -244,7 +256,7 @@ export function SettingsPanel({ settings, onChange, onNotify }: SettingsPanelPro
       </section>
 
       {/* Performance & Power Guardrails */}
-      <section className="space-y-5 rounded-[var(--radius-lg)] border border-border bg-card p-6 shadow-(--shadow-card)">
+      <section className="glass-panel space-y-5 rounded-[var(--radius-lg)] border p-6">
         <div>
           <h2 className="text-base font-semibold text-foreground">Performance & power policy</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
@@ -274,7 +286,7 @@ export function SettingsPanel({ settings, onChange, onNotify }: SettingsPanelPro
                   className={`h-8 rounded-[var(--radius-sm)] border px-2.5 tabular-nums text-xs font-medium transition-colors ${
                     settings.fpsCap === preset.value
                       ? "border-primary bg-primary-tint text-primary"
-                      : "border-border bg-surface-1 text-muted-foreground hover:text-foreground"
+                      : "border-border bg-surface-1/70 text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   {preset.label}
@@ -304,7 +316,7 @@ export function SettingsPanel({ settings, onChange, onNotify }: SettingsPanelPro
                   className={`h-8 rounded-[var(--radius-sm)] border px-2.5 tabular-nums text-xs font-medium transition-colors ${
                     settings.batteryFps === preset.value
                       ? "border-primary bg-primary-tint text-primary"
-                      : "border-border bg-surface-1 text-muted-foreground hover:text-foreground"
+                      : "border-border bg-surface-1/70 text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   {preset.label}
@@ -331,7 +343,7 @@ export function SettingsPanel({ settings, onChange, onNotify }: SettingsPanelPro
       </section>
 
       {/* GNOME Shell Wayland Extension Integration */}
-      <section className="space-y-4 rounded-[var(--radius-lg)] border border-border bg-card p-6 shadow-(--shadow-card)">
+      <section className="glass-panel space-y-4 rounded-[var(--radius-lg)] border p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-foreground">
@@ -347,7 +359,7 @@ export function SettingsPanel({ settings, onChange, onNotify }: SettingsPanelPro
               tone={
                 !extStatus.gnome
                   ? "neutral"
-                  : extStatus.state === "ACTIVE"
+                  : extStatus.state.toLowerCase() === "active"
                     ? "success"
                     : extStatus.installed
                       ? "warning"
@@ -430,8 +442,39 @@ export function SettingsPanel({ settings, onChange, onNotify }: SettingsPanelPro
         </div>
       </section>
 
-      {/* Reset footer */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-card/70 px-6 py-4">
+      {/* Engine Daemon Lifecycle & Local Reset */}
+      <section className="glass-panel flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-lg)] border p-6">
+        <div>
+          <h2 className="text-base font-semibold text-foreground">Compositor daemon process</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {daemonRunning
+              ? "iris-daemon is active in the background and holds GPU surfaces across window closes."
+              : "iris-daemon is currently stopped."}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={daemonBusy}
+            onClick={() => void onRestartDaemon()}
+          >
+            <IconRefresh size={13} className={daemonBusy ? "animate-spin" : ""} />
+            <span>{daemonRunning ? "Restart daemon" : "Start daemon"}</span>
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={!daemonRunning || daemonBusy}
+            onClick={() => void onStopDaemon()}
+          >
+            <IconStop size={13} />
+            <span>Stop daemon</span>
+          </Button>
+        </div>
+      </section>
+
+      <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border px-6 py-4">
         <div>
           <p className="text-sm font-medium text-foreground">Reset local preferences</p>
           <p className="text-xs text-muted-foreground">
