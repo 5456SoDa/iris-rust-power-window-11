@@ -264,6 +264,15 @@ pub async fn ensure_daemon(client: State<'_, DaemonClient>) -> Result<(), String
         .map_err(|err| err.to_string())
 }
 
+/// Ask a running `iris-daemon` instance to shut down cleanly.
+#[tauri::command]
+pub async fn shutdown_daemon(client: State<'_, DaemonClient>) -> Result<(), String> {
+    owned(&client)
+        .shutdown_daemon()
+        .await
+        .map_err(|err| err.to_string())
+}
+
 fn absolute_source(source: WallpaperSource) -> WallpaperSource {
     match source {
         WallpaperSource::Package { path } => WallpaperSource::Package {
@@ -305,7 +314,7 @@ pub(crate) fn inspect_path(path: &Path) -> Result<Inspection, String> {
         Some("pkg") => inspect_package(path),
         Some("png" | "jpg" | "jpeg" | "gif" | "bmp") => inspect_image(path, meta.len()),
         _ => Err(format!(
-            "{} is not a .pkg, scene folder, or image",
+            "{} is not a .pkg, scene folder, video, or image",
             path.display()
         )),
     }
