@@ -115,7 +115,7 @@ export function Sidebar({
   const railBody = (isMobileDrawer: boolean) => {
     const compact = collapsed && !isMobileDrawer;
     return (
-      <div className="flex h-full flex-col justify-between bg-sidebar text-sidebar-foreground select-none">
+      <div className="glass-chrome flex h-full flex-col justify-between text-sidebar-foreground select-none">
         <div>
           <div
             className={`flex h-14 items-center border-b border-sidebar-border ${
@@ -289,7 +289,7 @@ export function Sidebar({
             </div>
           ) : (
             <>
-              <div className="rounded-[var(--radius-md)] border border-border bg-card/80 px-3 py-2.5">
+              <div className="glass-panel rounded-[var(--radius-md)] border px-3 py-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-2 text-xs font-medium text-foreground">
                     <span
@@ -367,7 +367,7 @@ export function Sidebar({
             role="dialog"
             aria-modal="true"
             aria-label="Navigation drawer"
-            className="relative z-10 w-64 max-w-[80vw] border-r border-sidebar-border bg-sidebar shadow-xl"
+            className="glass-overlay relative z-10 w-64 max-w-[80vw] border-r shadow-xl"
           >
             {railBody(true)}
           </aside>
