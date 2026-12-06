@@ -569,14 +569,42 @@ fn quote_gvariant(value: &str) -> String {
 }
 
 /// The Shell extension writes this after it can draw video itself, with no window.
-const EXTENSION_STAMP: &str = "clone-background-3";
+const EXTENSION_STAMP: &str = "clone-background-4";
 
-/// True when this login loaded the extension that moves video into the desktop background.
+/// True when this login loaded and enabled the extension that embeds video
+/// into the GNOME desktop background group.
 pub(crate) fn shell_extension_ready() -> bool {
     let path = state_dir().join("shell-extension");
-    fs::read_to_string(path)
+    let stamped = fs::read_to_string(path)
         .map(|text| extension_stamp_ready(&text))
-        .unwrap_or(false)
+        .unwrap_or(false);
+    if !stamped {
+        return false;
+    }
+    shell_reports_active().unwrap_or(true)
+}
+
+fn shell_reports_active() -> Option<bool> {
+    let output = Command::new("gdbus")
+        .args([
+            "call",
+            "--session",
+            "--dest",
+            "org.gnome.Shell.Extensions",
+            "--object-path",
+            "/org/gnome/Shell/Extensions",
+            "--method",
+            "org.gnome.Shell.Extensions.GetExtensionInfo",
+            "iris-wallpaper@iris",
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    // GNOME Shell ExtensionState::ACTIVE is 1.
+    Some(text.contains("'state': <1.0>") || text.contains("'state': <1>"))
 }
 
 fn extension_stamp_ready(text: &str) -> bool {
@@ -710,7 +738,8 @@ mod tests {
 
     #[test]
     fn extension_stamp_requires_the_background_group_build() {
-        assert!(extension_stamp_ready("clone-background-3\n"));
+        assert!(extension_stamp_ready("clone-background-4\n"));
+        assert!(!extension_stamp_ready("clone-background-3\n"));
         assert!(!extension_stamp_ready(""));
         assert!(!extension_stamp_ready("old\n"));
     }
