@@ -8,6 +8,7 @@ interface ShortcutsModalProps {
 }
 
 const shortcuts = [
+  { keys: ["Ctrl / Cmd", "1–5"], action: "Switch between Library, Displays, Playlist, Import URL, and Settings" },
   { keys: ["Ctrl / Cmd", "Enter"], action: "Apply inspected wallpaper to selected display target" },
   { keys: ["Ctrl / Cmd", "Right"], action: "Advance to next wallpaper in playlist" },
   { keys: ["Space"], action: "Pause or resume selected display target" },
@@ -33,12 +34,12 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="shortcuts-title"
-        className="w-full max-w-lg rounded-[var(--radius-lg)] border border-border bg-card shadow-2xl"
+        className="glass-overlay w-full max-w-lg rounded-[var(--radius-lg)] border"
       >
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div className="flex items-center gap-2.5">
