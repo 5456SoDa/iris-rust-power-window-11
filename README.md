@@ -58,9 +58,24 @@ On GNOME Wayland, open **Settings -> GNOME Shell Wayland integration** inside Ir
 
 ---
 
-## Screenshot
+## Screenshots
 
-![Iris studio window showing the Library view](docs/images/studio.png)
+**Library** - browse folders, packages, scenes, videos, images, and stills.
+
+![Library view](docs/images/studio.png)
+
+**Displays & Telemetry** - output topology, live CPU and memory, and per-display playback control.
+
+![Displays and telemetry view](docs/images/displays.png)
+
+| **Playlist & Rotation** | **Import from URL** |
+| --- | --- |
+| ![Playlist view](docs/images/playlist.png) | ![Import from URL view](docs/images/import-url.png) |
+| Rotate wallpapers on a schedule or shuffle a queue. | Fetch direct HTTPS images and videos into your library. |
+
+**Settings** - scaling, playback rate, volume, looping, mute, and audio reactivity.
+
+![Settings view](docs/images/settings.png)
 
 ---
 
