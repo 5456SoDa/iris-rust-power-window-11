@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  autostartStatus,
   defaultLibraryPath,
   errorText,
   gnomeExtensionStatus,
   installGnomeExtension,
+  setAutostart,
 } from "../api";
 import {
   defaultSettings,
@@ -62,6 +64,8 @@ export function SettingsPanel({
   onStopDaemon,
 }: SettingsPanelProps) {
   const [pathDraft, setPathDraft] = useState(settings.libraryPath);
+  const [autostart, setAutostartState] = useState<boolean | null>(null);
+  const [autostartBusy, setAutostartBusy] = useState(false);
   const [extStatus, setExtStatus] = useState<ExtensionStatus | null>(null);
   const [extBusy, setExtBusy] = useState(false);
   const [extError, setExtError] = useState<string | null>(null);
@@ -83,6 +87,38 @@ export function SettingsPanel({
   useEffect(() => {
     void refreshExtension();
   }, [refreshExtension]);
+
+  useEffect(() => {
+    let active = true;
+    autostartStatus()
+      .then((value) => {
+        if (active) setAutostartState(value);
+      })
+      .catch(() => {
+        // Not supported on this platform: keep the section hidden.
+        if (active) setAutostartState(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function onToggleAutostart(next: boolean) {
+    setAutostartBusy(true);
+    try {
+      await setAutostart(next);
+      setAutostartState(next);
+      onNotify(
+        "success",
+        next ? "Engine starts at sign-in" : "Sign-in start turned off",
+        next ? "The last wallpaper returns after you log in." : undefined,
+      );
+    } catch (err) {
+      onNotify("error", "Could not change sign-in start", errorText(err));
+    } finally {
+      setAutostartBusy(false);
+    }
+  }
 
   async function onInstallExtension() {
     setExtBusy(true);
@@ -403,7 +439,7 @@ export function SettingsPanel({
               </div>
             </div>
 
-            <p className="break-all font-mono text-[11px] text-muted-foreground">
+            <p className="break-all font-mono text-xs text-muted-foreground">
               {extStatus.path}
             </p>
             {extStatus.detail ? (
@@ -441,6 +477,29 @@ export function SettingsPanel({
           </Button>
         </div>
       </section>
+
+      {autostart !== null ? (
+        <section className="glass-panel space-y-4 rounded-[var(--radius-lg)] border p-6">
+          <div>
+            <h2 className="text-base font-semibold text-foreground">Start with the computer</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              The engine starts after you sign in and restores the last wallpaper. The manager
+              window stays closed.
+            </p>
+          </div>
+          <Switch
+            label="Start the engine at sign-in"
+            description={
+              autostart
+                ? "Listed in your user sign-in entries."
+                : "A wallpaper returns only when Iris starts."
+            }
+            checked={autostart}
+            disabled={autostartBusy}
+            onChange={(next) => void onToggleAutostart(next)}
+          />
+        </section>
+      ) : null}
 
       {/* Engine Daemon Lifecycle & Local Reset */}
       <section className="glass-panel flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-lg)] border p-6">

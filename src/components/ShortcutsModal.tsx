@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 import { IconClose, IconKeyboard } from "./ui/Icons";
 import { Button } from "./ui/Primitives";
 
@@ -19,11 +20,11 @@ const shortcuts = [
 ];
 
 export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
-  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(dialogRef, open);
 
   useEffect(() => {
     if (!open) return;
-    closeRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
@@ -36,6 +37,7 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="shortcuts-title"
@@ -49,7 +51,6 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
             </h2>
           </div>
           <button
-            ref={closeRef}
             type="button"
             aria-label="Close shortcuts"
             onClick={onClose}
@@ -69,7 +70,7 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
                 {row.keys.map((key) => (
                   <kbd
                     key={key}
-                    className="rounded-[var(--radius-sm)] border border-border-strong bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-medium text-foreground"
+                    className="rounded-[var(--radius-sm)] border border-border-strong bg-surface-2 px-2 py-0.5 font-mono text-xs font-medium text-foreground"
                   >
                     {key}
                   </kbd>

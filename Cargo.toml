@@ -30,7 +30,7 @@ default-members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.85"
 publish = false
 
 [workspace.dependencies]
@@ -52,9 +52,10 @@ wayland-protocols = "0.32"
 
 # Release profile matches the Tauri size guideline:
 # https://tauri.app/concept/size/#cargo-configuration
+# `panic` stays at the default `unwind`: the webview host catches a wry panic
+# with `catch_unwind`, and `abort` would kill the whole daemon instead.
 [profile.release]
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
 strip = true

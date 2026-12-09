@@ -11,6 +11,7 @@ iris-pkg = { path = "../iris-pkg" }
 pollster.workspace = true
 raw-window-handle.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
 wgpu.workspace = true
 
 [lints.rust]

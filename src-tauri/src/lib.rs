@@ -40,6 +40,8 @@ pub fn run() {
             commands::shutdown_daemon,
             commands::set_pointer_command,
             commands::get_telemetry_command,
+            commands::autostart_status,
+            commands::set_autostart,
             gnome::gnome_extension_status,
             gnome::install_gnome_extension,
             import_url::import_media_url,

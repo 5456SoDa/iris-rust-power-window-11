@@ -185,8 +185,12 @@ export function wallpaperForTarget(
   wallpapers: WallpaperStatus[],
 ): WallpaperStatus | undefined {
   if (target.kind === "all") {
+    // The daemon reports one row per output, so prefer a row that is doing
+    // something before falling back to the first output.
     return (
       wallpapers.find((row) => row.target.kind === "all") ??
+      wallpapers.find((row) => row.state === "playing") ??
+      wallpapers.find((row) => row.state === "paused") ??
       wallpapers.find((row) => row.state === "failed") ??
       wallpapers[0]
     );

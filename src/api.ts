@@ -77,6 +77,14 @@ export function shutdownDaemon(): Promise<void> {
   return invoke("shutdown_daemon");
 }
 
+export function autostartStatus(): Promise<boolean> {
+  return invoke<boolean>("autostart_status");
+}
+
+export function setAutostart(enabled: boolean): Promise<void> {
+  return invoke("set_autostart", { enabled });
+}
+
 export function importMediaUrl(url: string): Promise<ImportedMedia> {
   return invoke<ImportedMedia>("import_media_url", { url });
 }

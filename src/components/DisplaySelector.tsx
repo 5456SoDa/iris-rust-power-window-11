@@ -182,7 +182,7 @@ export function DisplaySelector({
           <div className="mt-2">
             <Sparkline samples={cpuHistory} id="iris-cpu-spark" />
           </div>
-          <p className="mt-1 tabular-nums text-[11px] text-muted-foreground">
+          <p className="mt-1 tabular-nums text-xs text-muted-foreground">
             {telemetry
               ? `${telemetry.cores.length} logical cores sampled every 1s`
               : "Waiting for telemetry"}
@@ -204,13 +204,13 @@ export function DisplaySelector({
                 style={{ width: `${ramPct ?? 0}%` }}
               />
             </div>
-            <p className="mt-1.5 tabular-nums text-[11px] text-muted-foreground">
+            <p className="mt-1.5 tabular-nums text-xs text-muted-foreground">
               {telemetry
                 ? `${formatBytes(telemetry.ram_used)} / ${formatBytes(telemetry.ram_total)}`
                 : "Unavailable"}
             </p>
           </div>
-          <p className="mt-2 tabular-nums text-[11px] text-muted-foreground">
+          <p className="mt-2 tabular-nums text-xs text-muted-foreground">
             {telemetry
               ? `Net Rx ${Math.round(telemetry.net_rx * 100)}% · Tx ${Math.round(telemetry.net_tx * 100)}%`
               : `Samples: ${ramHistory.length}`}
@@ -343,7 +343,7 @@ export function DisplaySelector({
                       </div>
 
                       <div className="mt-4 rounded-[var(--radius-md)] border border-border bg-surface-2/60 px-3 py-2.5">
-                        <p className="text-[11px] font-medium text-muted-foreground">
+                        <p className="text-xs font-medium text-muted-foreground">
                           Assigned wallpaper
                         </p>
                         <p className="mt-0.5 truncate text-sm font-medium text-foreground">

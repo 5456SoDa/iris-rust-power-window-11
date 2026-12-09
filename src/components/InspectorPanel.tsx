@@ -155,7 +155,7 @@ export function InspectorPanel({
         )}
 
         {isActiveOnScope ? (
-          <span className="glass-chrome absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-white/20 px-2.5 py-1 text-[11px] font-medium text-foreground">
+          <span className="glass-chrome absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-white/20 px-2.5 py-1 text-xs font-medium text-foreground">
             <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
             Active on {targetLabel(scope)}
           </span>
@@ -211,7 +211,7 @@ export function InspectorPanel({
         </div>
 
         <div className="flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-2/60 px-2.5 py-1.5">
-          <p className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground" title={inspection.path}>
+          <p className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground" title={inspection.path}>
             {inspection.path}
           </p>
           <button

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 import type { ThemeMode } from "../settings";
 import type { PageId } from "../types";
 import {
@@ -72,11 +73,11 @@ export function Sidebar({
   onCycleTheme,
   onOpenShortcuts,
 }: SidebarProps) {
-  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const drawerRef = useRef<HTMLElement | null>(null);
+  useFocusTrap(drawerRef, mobileOpen);
 
   useEffect(() => {
     if (!mobileOpen) return;
-    closeBtnRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onCloseMobile();
     };
@@ -137,7 +138,7 @@ export function Sidebar({
                   <span className="block text-sm font-semibold tracking-tight text-foreground">
                     Iris
                   </span>
-                  <span className="block text-[11px] text-muted-foreground">
+                  <span className="block text-xs text-muted-foreground">
                     Compositor studio
                   </span>
                 </div>
@@ -146,7 +147,6 @@ export function Sidebar({
 
             {isMobileDrawer ? (
               <button
-                ref={closeBtnRef}
                 type="button"
                 aria-label="Close navigation"
                 onClick={onCloseMobile}
@@ -187,7 +187,7 @@ export function Sidebar({
             {groups.map((group) => (
               <div key={group.label}>
                 {!compact ? (
-                  <p className="mb-1.5 px-2.5 text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
+                  <p className="mb-1.5 px-2.5 text-xs font-medium tracking-[0.06em] text-muted-foreground uppercase">
                     {group.label}
                   </p>
                 ) : null}
@@ -311,7 +311,7 @@ export function Sidebar({
                     <IconRefresh size={13} className={reconnecting ? "animate-spin" : ""} />
                   </button>
                 </div>
-                <p className="mt-1 tabular-nums text-[11px] text-muted-foreground">
+                <p className="mt-1 tabular-nums text-xs text-muted-foreground">
                   {daemonRunning
                     ? displayCount === 1
                       ? "1 active display output"
@@ -364,6 +364,7 @@ export function Sidebar({
             onClick={onCloseMobile}
           />
           <aside
+            ref={drawerRef}
             role="dialog"
             aria-modal="true"
             aria-label="Navigation drawer"

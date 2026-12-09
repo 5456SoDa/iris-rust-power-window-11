@@ -46,6 +46,12 @@ function parseOptionalFps(value: string, label: string): number | null {
   return parsed;
 }
 
+// A still image or a scene does not read the mute flag. Only a video or a GIF
+// page carries its own volume, so only those need a reload to change it.
+function needsReloadForAudio(kind: string, path: string): boolean {
+  return kind === "video" || (kind === "image" && /\.gif$/i.test(path));
+}
+
 function savedFromInspection(item: { path: string; kind: string; title: string }): SavedWallpaper {
   return { path: item.path, kind: item.kind, title: item.title || item.path };
 }
@@ -300,7 +306,11 @@ function App() {
     const nextMuted = !settingsRef.current.muted;
     const nextSettings = { ...settingsRef.current, muted: nextMuted };
     setSettings(nextSettings);
-    if (activeSavedMatch && daemon.running) {
+    if (
+      activeSavedMatch &&
+      daemon.running &&
+      needsReloadForAudio(activeSavedMatch.kind, activeSavedMatch.path)
+    ) {
       void applySaved(activeSavedMatch, scopeRef.current, nextSettings);
     }
   }, [activeSavedMatch, applySaved, daemon.running]);

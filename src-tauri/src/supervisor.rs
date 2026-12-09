@@ -123,6 +123,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    #[cfg(unix)]
     use iris_core::{IpcResponse, PROTOCOL_VERSION, ResponseBody};
     #[cfg(unix)]
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

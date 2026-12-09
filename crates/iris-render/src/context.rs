@@ -41,12 +41,14 @@ impl RenderContext {
         let surface = instance
             .create_surface(window)
             .map_err(|err| Error::Surface(err.to_string()))?;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::LowPower,
-            force_fallback_adapter: false,
-            compatible_surface: Some(&surface),
-        }))
-        .ok_or(Error::AdapterMissing)?;
+        let adapter = pick_adapter(&instance, &surface).ok_or(Error::AdapterMissing)?;
+        let info = adapter.get_info();
+        tracing::info!(
+            "gpu: {} ({:?}, {:?})",
+            info.name,
+            info.backend,
+            info.device_type
+        );
         let descriptor = wgpu::DeviceDescriptor {
             label: Some("iris"),
             required_features: wgpu::Features::empty(),
@@ -103,6 +105,51 @@ impl RenderContext {
     pub fn queue(&self) -> &wgpu::Queue {
         self.queue.as_ref()
     }
+}
+
+/// Pick an adapter that can present to `surface`.
+///
+/// DX12 comes first on Windows because it is the native present path. Inside a
+/// backend the discrete GPU comes before an integrated one, then a software
+/// adapter: the wallpaper is cheap, and the integrated driver on some hybrid
+/// laptops keeps a helper thread spinning while a wallpaper sits idle.
+fn pick_adapter(instance: &wgpu::Instance, surface: &wgpu::Surface<'_>) -> Option<wgpu::Adapter> {
+    let order: &[wgpu::Backends] = if cfg!(windows) {
+        &[wgpu::Backends::DX12, wgpu::Backends::VULKAN]
+    } else {
+        &[wgpu::Backends::VULKAN, wgpu::Backends::GL]
+    };
+    let mut best: Option<(u32, wgpu::Adapter)> = None;
+    for (rank, backend) in order.iter().enumerate() {
+        for adapter in instance.enumerate_adapters(*backend) {
+            let info = adapter.get_info();
+            if !backend.contains(info.backend.into()) {
+                continue;
+            }
+            if surface.get_capabilities(&adapter).formats.is_empty() {
+                continue;
+            }
+            let kind = match info.device_type {
+                wgpu::DeviceType::DiscreteGpu => 0,
+                wgpu::DeviceType::IntegratedGpu => 1,
+                wgpu::DeviceType::VirtualGpu => 2,
+                wgpu::DeviceType::Other => 3,
+                wgpu::DeviceType::Cpu => 4,
+            };
+            let score = (rank as u32) * 8 + kind;
+            if best.as_ref().is_none_or(|(current, _)| score < *current) {
+                best = Some((score, adapter));
+            }
+        }
+    }
+    if let Some((_, adapter)) = best {
+        return Some(adapter);
+    }
+    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::LowPower,
+        force_fallback_adapter: false,
+        compatible_surface: Some(surface),
+    }))
 }
 
 fn nonzero(width: u32, height: u32) -> Result<(u32, u32), Error> {

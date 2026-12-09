@@ -149,12 +149,18 @@ async fn serve_async(
         }
     }
 
-    let mut tick = tokio::time::interval(Duration::from_millis(16));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    // The frame timer is adaptive: see `App::frame_period`.
+    let mut next_frame = tokio::time::Instant::now();
 
     loop {
         tokio::select! {
             biased;
+            // The frame timer comes first: a stream of IPC calls must not keep
+            // a playing wallpaper from presenting.
+            _ = tokio::time::sleep_until(next_frame) => {
+                app.tick();
+                next_frame = tokio::time::Instant::now() + app.frame_period();
+            }
             accepted = listener.accept() => {
                 match accepted {
                     Ok(stream) => {
@@ -164,7 +170,11 @@ async fn serve_async(
                             client_task(stream, tx).await;
                         }));
                     }
-                    Err(err) => tracing::warn!("named pipe accept: {err}"),
+                    Err(err) => {
+                        // A failed accept must not turn the loop into a spin.
+                        tracing::warn!("named pipe accept: {err}");
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
                 }
             }
             pending = inbound_rx.recv() => {
@@ -172,6 +182,9 @@ async fn serve_async(
                     break;
                 };
                 let frame = app.handle_payload(&pending.payload);
+                // A call can assign or replace a wallpaper. Paint it now, not
+                // at the end of the idle period.
+                next_frame = tokio::time::Instant::now();
                 let shutdown = !app.running;
                 let (done_tx, done_rx) = oneshot::channel();
                 if pending.reply.send((frame, done_tx)).is_err() {
@@ -184,9 +197,6 @@ async fn serve_async(
                     let _ = done_rx.await;
                     break;
                 }
-            }
-            _ = tick.tick() => {
-                app.tick();
             }
         }
     }
@@ -231,21 +241,49 @@ async fn client_task(
 }
 
 impl App {
+    /// Delay before the next frame.
+    ///
+    /// A playing scene or web wallpaper needs 16 ms. A still image is drawn
+    /// once, and a slot that still needs its first frame waits for nothing.
+    /// Otherwise the loop polls 5 times a second, which is enough to notice a
+    /// display change or an Explorer restart without waking the CPU 60 times
+    /// a second.
+    fn frame_period(&self) -> Duration {
+        let animating =
+            self.slots.values().any(|slot| {
+                slot.state == RunState::Playing && matches!(slot.asset, Asset::Scene(_))
+            }) || self
+                .webs
+                .values()
+                .any(|slot| slot.state == RunState::Playing);
+        if animating {
+            Duration::from_millis(16)
+        } else if self
+            .slots
+            .values()
+            .any(|slot| needs_frame(slot.dirty, slot.state))
+        {
+            Duration::ZERO
+        } else {
+            Duration::from_millis(200)
+        }
+    }
+
     fn tick(&mut self) {
         match pump_messages() {
             PumpEvent::DisplayChange => self.hotplug(),
             PumpEvent::ExplorerRestart => self.reattach_desktop(),
             PumpEvent::None => {}
         }
+        // Nothing is assigned: keep the message pump alive and do no frame work.
+        if self.slots.is_empty() && self.webs.is_empty() {
+            return;
+        }
         self.apply_context();
         let pointer = self.pointer;
         let on_battery = self.telemetry.snapshot().on_battery;
         let telemetry = crate::policy::telemetry_frame(&self.telemetry);
-        let names: Vec<String> = self.slots.keys().cloned().collect();
-        for name in names {
-            let Some(slot) = self.slots.get_mut(&name) else {
-                continue;
-            };
+        for slot in self.slots.values_mut() {
             present(slot, pointer, on_battery, telemetry);
         }
         self.pump_webs();
@@ -555,7 +593,7 @@ impl App {
                     }
                 }
             }
-            let note = "Playing behind the desktop icons.";
+            let note = crate::loader::NOTE_PLAYING;
             for slot in self.webs.values_mut() {
                 if slot.state == RunState::Playing {
                     slot.message = Some(note.to_owned());
@@ -991,6 +1029,14 @@ impl App {
     }
 }
 
+/// A pending frame is urgent only while the slot plays.
+///
+/// `present` returns early for a paused or failed slot, so `dirty` stays set.
+/// Counting that as work would spin the loop at full speed.
+fn needs_frame(dirty: bool, state: RunState) -> bool {
+    dirty && state == RunState::Playing
+}
+
 fn present(
     slot: &mut Slot,
     pointer: [f32; 2],
@@ -1242,4 +1288,19 @@ fn frame_err(id: RequestId, body: IpcErrorBody) -> Vec<u8> {
 
 fn frame_core(id: RequestId, err: &iris_core::Error) -> Vec<u8> {
     frame_err(id, IpcErrorBody::from_core(err))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dirty_slot_is_urgent_only_while_it_plays() {
+        assert!(needs_frame(true, RunState::Playing));
+        // A paused or failed slot keeps `dirty`, because `present` returns
+        // before it clears the flag. That must not wake the loop.
+        assert!(!needs_frame(true, RunState::Paused));
+        assert!(!needs_frame(true, RunState::Failed));
+        assert!(!needs_frame(false, RunState::Playing));
+    }
 }

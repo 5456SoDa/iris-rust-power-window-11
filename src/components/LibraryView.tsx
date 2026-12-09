@@ -453,7 +453,7 @@ export function LibraryView({
                 setPathInput(folder);
                 setEditingPath(true);
               }}
-              className="shrink-0 rounded px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-primary-tint"
+              className="shrink-0 rounded px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary-tint"
             >
               Edit
             </button>
@@ -501,7 +501,7 @@ export function LibraryView({
             ) : null}
           </div>
 
-          <div role="tablist" aria-label="Filter by media type" className="flex flex-wrap gap-1">
+          <div role="group" aria-label="Filter by media type" className="flex flex-wrap gap-1">
             {FILTER_ORDER.map((tab) => {
               const active = filter === tab.value;
               const count = counts[tab.value];
@@ -509,8 +509,7 @@ export function LibraryView({
                 <button
                   key={tab.value}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
+                  aria-pressed={active}
                   onClick={() => setFilter(tab.value)}
                   className={`inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 text-xs font-medium transition-colors ${
                     active
@@ -519,7 +518,7 @@ export function LibraryView({
                   }`}
                 >
                   <span>{tab.label}</span>
-                  <span className="tabular-nums text-[11px] opacity-75">{count}</span>
+                  <span className="tabular-nums text-xs opacity-75">{count}</span>
                 </button>
               );
             })}
@@ -727,12 +726,12 @@ export function LibraryView({
                   ) : (
                     <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-muted-foreground">
                       <IconKind kind={entry.kind} size={24} />
-                      <span className="text-[11px] font-medium">{kindLabel(entry.kind)}</span>
+                      <span className="text-xs font-medium">{kindLabel(entry.kind)}</span>
                     </div>
                   )}
 
                   {isActive ? (
-                    <span className="glass-chrome absolute top-2 left-2 inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-white/20 px-2 py-0.5 text-[11px] font-medium text-foreground">
+                    <span className="glass-chrome absolute top-2 left-2 inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-white/20 px-2 py-0.5 text-xs font-medium text-foreground">
                       <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
                       Active
                     </span>

@@ -141,7 +141,7 @@ export function ImportLink({ onImported, onApplyImported }: ImportLinkProps) {
                 <h3 className="mt-2 truncate text-base font-semibold text-foreground">
                   {result.inspection.title}
                 </h3>
-                <p className="mt-1 break-all font-mono text-[11px] text-muted-foreground">
+                <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
                   {result.inspection.path}
                 </p>
               </div>

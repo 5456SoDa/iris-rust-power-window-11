@@ -45,6 +45,11 @@ pub(crate) fn drive(slot: &mut WebSlot, audio: &AudioFftData, telemetry: &Teleme
     slot.instance.push_telemetry(telemetry);
 }
 
+/// Status text for a web wallpaper that plays behind the desktop icons.
+pub(crate) const NOTE_PLAYING: &str = "Playing behind the desktop icons.";
+/// Status text for a web wallpaper that is paused.
+pub(crate) const NOTE_PAUSED: &str = "Paused.";
+
 pub(crate) fn user_pause(slot: &mut WebSlot) {
     slot.user_paused = true;
     slot.auto_paused = false;
@@ -52,6 +57,7 @@ pub(crate) fn user_pause(slot: &mut WebSlot) {
         return;
     }
     slot.state = RunState::Paused;
+    slot.message = Some(NOTE_PAUSED.to_owned());
     slot.instance.set_paused(true);
 }
 
@@ -66,7 +72,7 @@ pub(crate) fn user_resume(slot: &mut WebSlot) {
         return;
     }
     slot.state = RunState::Playing;
-    slot.message = None;
+    slot.message = Some(NOTE_PLAYING.to_owned());
     slot.instance.set_paused(false);
 }
 
@@ -83,12 +89,14 @@ pub(crate) fn apply_policy(
         crate::policy::ContextStep::AutoPause => {
             slot.state = RunState::Paused;
             slot.auto_paused = true;
+            slot.message = Some(NOTE_PAUSED.to_owned());
             slot.instance.set_paused(true);
         }
         crate::policy::ContextStep::AutoResume => {
             slot.auto_paused = false;
             if slot.state == RunState::Paused && slot.instance.launched() {
                 slot.state = RunState::Playing;
+                slot.message = Some(NOTE_PLAYING.to_owned());
                 slot.instance.set_paused(false);
             }
         }

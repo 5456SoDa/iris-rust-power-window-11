@@ -235,7 +235,7 @@ export function PlaylistPanel({
                         </Badge>
                       ) : null}
                     </div>
-                    <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                    <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
                       {item.path}
                     </p>
                   </div>

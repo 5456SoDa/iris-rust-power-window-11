@@ -763,6 +763,90 @@ pub(crate) fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
+#[cfg(windows)]
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+#[cfg(windows)]
+const RUN_VALUE: &str = "IrisDaemon";
+
+/// Path of the engine binary that sits next to the manager.
+#[cfg(windows)]
+fn daemon_beside_manager() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|err| err.to_string())?;
+    let dir = exe
+        .parent()
+        .ok_or_else(|| format!("{} has no parent directory", exe.display()))?;
+    let path = dir.join("iris-daemon.exe");
+    if path.is_file() {
+        Ok(path)
+    } else {
+        Err(format!("iris-daemon is not next to {}", exe.display()))
+    }
+}
+
+/// Run `reg` without a console window. True when the command succeeded.
+#[cfg(windows)]
+fn reg(args: &[&str]) -> Result<bool, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let output = std::process::Command::new("reg")
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|err| format!("reg: {err}"))?;
+    Ok(output.status.success())
+}
+
+#[cfg(windows)]
+fn autostart_enabled() -> bool {
+    reg(&["query", RUN_KEY, "/v", RUN_VALUE]).unwrap_or(false)
+}
+
+#[cfg(windows)]
+fn autostart_write(enabled: bool) -> Result<(), String> {
+    if enabled {
+        let path = daemon_beside_manager()?;
+        let command = format!("\"{}\"", path.display());
+        let added = reg(&[
+            "add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &command, "/f",
+        ])?;
+        if added {
+            Ok(())
+        } else {
+            Err("reg add failed".to_owned())
+        }
+    } else {
+        // Removing a value that is not there is not an error.
+        let _ = reg(&["delete", RUN_KEY, "/v", RUN_VALUE, "/f"])?;
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+fn autostart_enabled() -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+fn autostart_write(_enabled: bool) -> Result<(), String> {
+    Err("sign-in start is only supported on Windows".to_owned())
+}
+
+/// True when the engine starts with the user's session.
+#[tauri::command]
+pub async fn autostart_status() -> Result<bool, String> {
+    tokio::task::spawn_blocking(autostart_enabled)
+        .await
+        .map_err(|err| format!("autostart task failed: {err}"))
+}
+
+/// Add or remove the engine from the user's sign-in list.
+#[tauri::command]
+pub async fn set_autostart(enabled: bool) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || autostart_write(enabled))
+        .await
+        .map_err(|err| format!("autostart task failed: {err}"))?
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
