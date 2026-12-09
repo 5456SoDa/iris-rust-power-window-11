@@ -85,6 +85,12 @@ fn try_spawn(mut command: Command) -> std::io::Result<()> {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(false);
+    // A console build of the daemon would flash a console window here.
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
     #[cfg(unix)]
     command.process_group(0);
     let mut child = command.spawn()?;

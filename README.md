@@ -15,6 +15,55 @@
 
 ---
 
+## Download
+
+Get the latest build from the [Releases page](https://github.com/5456SoDa/iris-rust-power-window-11/releases/latest).
+
+| Platform | File | Notes |
+| --- | --- | --- |
+| Windows 10 / 11 (x64) | `iris_0.1.0_x64-setup.exe` | Installer. Adds a Start menu entry and an uninstaller. |
+| Linux (x64) | `iris_0.1.0_amd64.deb` | Debian package. Raw `iris` and `iris-daemon` binaries are also attached. |
+
+No code signing yet, so Windows SmartScreen may warn on first run. Choose **More info -> Run anyway**.
+
+### Install and run (Windows)
+
+1. Run the `.exe` installer and finish the wizard.
+2. Start **Iris** from the Start menu. The manager window opens and `iris-daemon` starts with it.
+3. Open **Library**, choose a video, GIF, image, package, or scene, then press the play action.
+4. Closing the window keeps the wallpaper running in the tray. Use the tray menu to quit.
+
+### Install and run (Linux)
+
+```bash
+sudo apt install ./iris_0.1.0_amd64.deb
+iris
+```
+
+On GNOME Wayland, open **Settings -> GNOME Shell Wayland integration** inside Iris and install the bundled extension first.
+
+---
+
+## System Requirements
+
+| Item | Minimum |
+| --- | --- |
+| OS | Windows 10 (1809+) or Windows 11; Linux with Wayland (wlroots) or GNOME 45+ |
+| CPU | 64-bit dual core |
+| Memory | 4 GB (8 GB for 4K video or web wallpapers) |
+| GPU | DirectX 12 or Vulkan capable, with up-to-date drivers |
+| Disk | 200 MB for the app, plus space for your wallpapers |
+| Extra (Windows) | Microsoft Edge WebView2 Runtime (already present on Windows 11 and most Windows 10 systems) |
+| Extra (Linux) | GTK3, WebKitGTK 4.1, FFmpeg libraries, PipeWire or ALSA for audio reactivity |
+
+---
+
+## Screenshot
+
+![Iris studio window showing the Library view](docs/images/studio.png)
+
+---
+
 ## Overview
 
 Iris separates rendering from configuration using a clean, two-process desktop architecture:
