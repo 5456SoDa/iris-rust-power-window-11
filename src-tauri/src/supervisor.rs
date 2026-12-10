@@ -39,9 +39,16 @@ where
     let _guard = client.lock_supervisor().await;
     // A daemon left over from an older install can still answer the pipe
     // after its exe is gone. That copy has no new fixes and blocks the
-    // fresh one, so replace it when its exe is not the daemon beside us.
-    if client.ping().await.is_ok() && !daemon_is_stale() {
-        return Ok(());
+    // fresh one. When the answering exe is not the daemon beside this
+    // manager, ask it to shut down, then spawn the sibling below. The
+    // spawn closure is sibling-first, so we never fall back to an old
+    // daemon on PATH.
+    if let Ok((_protocol, exe)) = client.ping_exe().await {
+        if daemon_is_current(&exe) {
+            return Ok(());
+        }
+        let _ = client.shutdown_daemon().await;
+        let _ = crate::client::DaemonClient::disconnect_for_supervisor(client).await;
     }
     let spawned = spawn().await;
     let started = std::time::Instant::now();
@@ -70,15 +77,18 @@ where
 }
 
 async fn spawn_iris_daemon() -> Result<(), String> {
+    // Sibling first, always. A daemon on PATH can be an older install
+    // (for example a stale copy left in a dev folder), and starting it
+    // would bring back the exact stale-daemon bug this fixes.
+    if let Some(path) = sibling_daemon() {
+        return try_spawn(Command::new(path))
+            .map_err(|err| format!("failed to spawn the iris-daemon next to this app: {err}"));
+    }
     match try_spawn(Command::new("iris-daemon")) {
         Ok(()) => Ok(()),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => match sibling_daemon() {
-            Some(path) => try_spawn(Command::new(path))
-                .map_err(|err| format!("failed to spawn the iris-daemon next to this app: {err}")),
-            None => Err(format!(
-                "iris-daemon was not found on PATH ({err}). Build it with `cargo build -p iris-daemon` and place it on PATH, or next to the Iris executable."
-            )),
-        },
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Err(format!(
+            "iris-daemon was not found next to this app or on PATH ({err}). Build it with `cargo build -p iris-daemon` and place it next to the Iris executable."
+        )),
         Err(err) => Err(format!("failed to spawn iris-daemon: {err}")),
     }
 }
@@ -118,33 +128,23 @@ fn sibling_daemon() -> Option<PathBuf> {
     }
 }
 
-/// True when the daemon that answers the pipe is not the exe beside this
-/// manager (it was started by an older install whose files are gone).
-fn daemon_is_stale() -> bool {
+/// True when the daemon that answered ping is the exe beside this manager.
+fn daemon_is_current(answering_exe: &str) -> bool {
     let Some(sibling) = sibling_daemon() else {
-        return false;
+        // No sibling (dev run). Do not tear down a working daemon.
+        return true;
     };
-    #[cfg(windows)]
-    {
-        // No path back from a named-pipe client, and a stale daemon may be
-        // elevated so we cannot kill it. Trust the sibling check only:
-        // when the sibling exe exists and the pipe answers, decide by
-        // whether the autostart Run value points at that sibling. An old
-        // install path there means the answering daemon is the old one.
+    if answering_exe.is_empty() {
+        // Old daemon predates the exe field. Fall back to the autostart
+        // value: when it does not point at the sibling, the answering
+        // daemon came from the old install.
+        #[cfg(windows)]
         if let Some(saved) = saved_autostart_path() {
-            let saved_text = saved.display().to_string();
-            let sibling_text = sibling.display().to_string();
-            if !saved_text.eq_ignore_ascii_case(&sibling_text) {
-                return true;
-            }
+            return saved.display().to_string().eq_ignore_ascii_case(&sibling.display().to_string());
         }
-        false
+        return true;
     }
-    #[cfg(not(windows))]
-    {
-        let _ = sibling;
-        false
-    }
+    answering_exe.eq_ignore_ascii_case(&sibling.display().to_string())
 }
 
 #[cfg(windows)]
@@ -256,8 +256,9 @@ mod tests {
             let request = iris_core::IpcRequest::from_payload(&payload).expect("request");
             let response = IpcResponse::success(
                 request.id,
-                ResponseBody::Pong {
+                                ResponseBody::Pong {
                     protocol: PROTOCOL_VERSION,
+                    exe: String::new(),
                 },
             );
             stream

@@ -111,8 +111,13 @@ impl DaemonClient {
 
     /// Liveness check. The value is the daemon protocol generation.
     pub async fn ping(&self) -> Result<u32, ClientError> {
+        Ok(self.ping_exe().await?.0)
+    }
+
+    /// Ping plus the answering daemon exe path (`""` from old daemons).
+    pub async fn ping_exe(&self) -> Result<(u32, String), ClientError> {
         match self.roundtrip(&IpcCall::Ping, PING_TIMEOUT).await? {
-            ResponseBody::Pong { protocol } => Ok(protocol),
+            ResponseBody::Pong { protocol, exe } => Ok((protocol, exe)),
             _ => Err(ClientError::Unexpected),
         }
     }
@@ -207,6 +212,12 @@ impl DaemonClient {
         let body = self.roundtrip(&IpcCall::Shutdown, SHUTDOWN_TIMEOUT).await?;
         self.disconnect().await;
         expect_ack(body)
+    }
+
+    /// Drop the cached stream. The supervisor calls this after asking a
+    /// stale daemon to shut down, so the next ping dials fresh.
+    pub(crate) async fn disconnect_for_supervisor(client: &DaemonClient) {
+        client.disconnect().await;
     }
 
     async fn disconnect(&self) {
@@ -394,6 +405,7 @@ mod tests {
             request.id,
             ResponseBody::Pong {
                 protocol: PROTOCOL_VERSION,
+                exe: String::new(),
             },
         );
         let frame = response.to_frame().expect("frame");

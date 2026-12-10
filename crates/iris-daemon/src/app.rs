@@ -674,6 +674,9 @@ impl App {
         match call {
             IpcCall::Ping => Ok(ResponseBody::Pong {
                 protocol: PROTOCOL_VERSION,
+                exe: std::env::current_exe()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_default(),
             }),
             IpcCall::Shutdown => {
                 self.running = false;
@@ -2325,7 +2328,7 @@ mod tests {
         let joined = handle.join().expect("daemon thread");
         assert!(matches!(
             ping.outcome().expect("ping outcome"),
-            Outcome::Success(ResponseBody::Pong { protocol }) if *protocol == PROTOCOL_VERSION
+            Outcome::Success(ResponseBody::Pong { protocol, .. }) if *protocol == PROTOCOL_VERSION
         ));
         assert!(matches!(
             status.outcome().expect("status outcome"),

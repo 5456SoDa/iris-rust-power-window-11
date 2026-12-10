@@ -20,6 +20,7 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro IrisStopDaemon
   !insertmacro IrisUninstallCleanup
 !macroend
 
@@ -39,6 +40,11 @@
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro IrisStopDaemon
 !macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+  !insertmacro IrisStopDaemon
+!macroend
+
 
 !macro NSIS_HOOK_POSTUNINSTALL
   !insertmacro IrisStopDaemon

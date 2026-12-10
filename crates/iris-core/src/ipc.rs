@@ -339,6 +339,11 @@ pub enum ResponseBody {
     Pong {
         /// [`PROTOCOL_VERSION`].
         protocol: u32,
+        /// Path of the daemon exe that answered. Empty from daemons built
+        /// before this field exists. The manager uses it to spot a stale
+        /// daemon from an older install after an upgrade.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        exe: String,
     },
     /// Answer to commands that have no payload.
     Ack,
@@ -970,13 +975,15 @@ mod tests {
             RequestId::Number(1),
             ResponseBody::Pong {
                 protocol: PROTOCOL_VERSION,
+                exe: String::new(),
             },
         );
         let payload = must(ok.to_payload());
         let parsed = must(IpcResponse::from_payload(&payload));
         match parsed.outcome() {
-            Ok(Outcome::Success(ResponseBody::Pong { protocol })) => {
+            Ok(Outcome::Success(ResponseBody::Pong { protocol, exe })) => {
                 assert_eq!(*protocol, PROTOCOL_VERSION);
+                assert!(exe.is_empty());
             }
             other => panic!("unexpected outcome {other:?}"),
         }
