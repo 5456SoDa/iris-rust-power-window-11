@@ -3,7 +3,9 @@
 //! This crate owns the JSON-RPC messages, the daemon configuration schema,
 //! process logging, and the async length-prefixed frame helpers. The Linux
 //! daemon still drives its socket with `calloop`. The Windows daemon and the
-//! manager use the listeners and streams in [`transport`]. This crate does not
+//! manager use the listeners and streams in [`transport`], which crates a
+//! pipe whose descriptor admits the current user (see
+//! `iris_backend_windows::pipe_security_attributes`). This crate does not
 //! talk to Wayland or link a GPU backend.
 
 #![forbid(unsafe_code)]
@@ -25,5 +27,5 @@ pub use logging::init as init_logging;
 #[cfg(unix)]
 pub use transport::bind_unix;
 #[cfg(windows)]
-pub use transport::NamedPipeListener;
+pub use iris_backend_windows::NamedPipeListener;
 pub use transport::{read_payload, write_bytes, write_payload};

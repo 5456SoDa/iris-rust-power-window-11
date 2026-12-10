@@ -14,6 +14,17 @@ pub use error::Error;
 pub use inject::{target_child_workerw, target_workerw, TopLevelWindow};
 
 #[cfg(windows)]
+mod pipe;
+#[cfg(windows)]
+mod pipe_create;
+#[cfg(windows)]
+mod pipe_security;
+
+#[cfg(windows)]
+pub use pipe::NamedPipeListener;
+pub use pipe_create::create_named_pipe_server;
+
+#[cfg(windows)]
 mod audio_wasapi;
 #[cfg(windows)]
 mod monitors;

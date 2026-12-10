@@ -10,12 +10,12 @@ use std::time::{Duration, Instant};
 
 use iris_backend_windows::{
     enable_dpi_awareness, enumerate_monitors, pump_messages, DesktopWindow, DisplayMonitor,
-    Loopback, PumpEvent,
+    Loopback, NamedPipeListener, PumpEvent,
 };
 use iris_core::ipc::IpcErrorBody;
 use iris_core::{
     read_payload, write_bytes, FrameDecoder, IpcCall, IpcEndpoint, IpcRequest, IpcResponse,
-    MonitorInfo, MonitorTarget, NamedPipeListener, RequestId, ResponseBody, RunState, ScaleMode,
+    MonitorInfo, MonitorTarget, RequestId, ResponseBody, RunState, ScaleMode,
     WallpaperConfig, WallpaperSource, WallpaperStatus, PROTOCOL_VERSION,
 };
 use iris_pkg::DecodedTexture;
@@ -140,7 +140,8 @@ async fn serve_async(
             Vec::new()
         }
     };
-    let mut listener = NamedPipeListener::bind(&name)?;
+    let mut listener =
+        NamedPipeListener::bind(&name).map_err(|err| Error::Io(err.to_string()))?;
     let (inbound_tx, mut inbound_rx) = mpsc::channel::<Pending>(32);
     let mut clients = Vec::new();
     let mut app = App {

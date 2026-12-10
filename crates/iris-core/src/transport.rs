@@ -102,75 +102,6 @@ pub fn bind_unix(path: &std::path::Path) -> Result<tokio::net::UnixListener, Err
     Ok(listener)
 }
 
-/// One Windows named-pipe instance waiting for the next client.
-///
-/// Tokio's pipe server accepts a single connection. [`NamedPipeListener::accept`]
-/// replaces it so the following client can connect.
-#[cfg(windows)]
-pub struct NamedPipeListener {
-    name: String,
-    server: Option<tokio::net::windows::named_pipe::NamedPipeServer>,
-}
-
-#[cfg(windows)]
-impl NamedPipeListener {
-    /// Bind `name`, which includes the `\\.\pipe\` prefix.
-    ///
-    /// Requires this process to be the first instance so a second daemon cannot
-    /// share or hijack an active pipe.
-    pub fn bind(name: &str) -> Result<Self, Error> {
-        let server = open_server(name, true)?;
-        Ok(Self {
-            name: name.to_owned(),
-            server: Some(server),
-        })
-    }
-
-    /// Wait until a client connects and rearm the listener for the next one.
-    ///
-    /// The armed instance stays inside the listener while `connect` is pending,
-    /// so dropping this future (a cancelled `tokio::select!` branch) leaves the
-    /// listener usable. Taking the instance out first would lose it and every
-    /// later call would return `named pipe listener is closed`.
-    pub async fn accept(
-        &mut self,
-    ) -> Result<tokio::net::windows::named_pipe::NamedPipeServer, Error> {
-        if self.server.is_none() {
-            self.server = Some(open_server(&self.name, false)?);
-        }
-        let outcome = match self.server.as_ref() {
-            Some(server) => server.connect().await,
-            None => return Err(Error::Io("named pipe listener is closed".to_owned())),
-        };
-        if let Err(err) = outcome {
-            // A failed connect leaves the instance unusable. Drop it so the
-            // next call opens a fresh one.
-            self.server = None;
-            return Err(Error::Io(err.to_string()));
-        }
-        let connected = self
-            .server
-            .take()
-            .ok_or_else(|| Error::Io("named pipe listener is closed".to_owned()))?;
-        self.server = open_server(&self.name, false).ok();
-        Ok(connected)
-    }
-}
-
-#[cfg(windows)]
-fn open_server(
-    name: &str,
-    first: bool,
-) -> Result<tokio::net::windows::named_pipe::NamedPipeServer, Error> {
-    let mut options = tokio::net::windows::named_pipe::ServerOptions::new();
-    if first {
-        options.first_pipe_instance(true);
-    }
-    options
-        .create(name)
-        .map_err(|err| Error::Io(err.to_string()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,28 +114,6 @@ mod tests {
         let mut decoder = FrameDecoder::new();
         let got = read_payload(&mut reader, &mut decoder).await.expect("read");
         assert_eq!(got, payload);
-    }
-
-    #[cfg(windows)]
-    #[tokio::test]
-    async fn a_cancelled_accept_keeps_the_listener_usable() {
-        use tokio::net::windows::named_pipe::ClientOptions;
-
-        let name = format!(r"\\.\pipe\iris-core-transport-{}", std::process::id());
-        let mut listener = NamedPipeListener::bind(&name).expect("bind");
-
-        // A select! branch that loses the race drops this future.
-        let cancelled =
-            tokio::time::timeout(std::time::Duration::from_millis(30), listener.accept()).await;
-        assert!(cancelled.is_err(), "no client connected yet");
-
-        let client = tokio::spawn(async move { ClientOptions::new().open(&name) });
-        let server = tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept())
-            .await
-            .expect("accept must not hang after a cancelled call")
-            .expect("accept");
-        drop(server);
-        let _ = client.await.expect("client task");
     }
 
     #[cfg(unix)]
