@@ -45,6 +45,7 @@ pub struct WebWallpaperInstance {
     last_audio: Option<std::time::Instant>,
     last_telemetry: Option<std::time::Instant>,
     last_pointer: Option<std::time::Instant>,
+    fps_cap: Option<Option<u32>>,
 }
 
 const AUDIO_GAP: std::time::Duration = std::time::Duration::from_millis(16);
@@ -71,6 +72,7 @@ impl WebWallpaperInstance {
                 last_audio: None,
                 last_telemetry: None,
                 last_pointer: None,
+                fps_cap: None,
             },
             Err(err) => {
                 tracing::warn!("web wallpaper stayed unloaded: {err}");
@@ -158,6 +160,25 @@ impl WebWallpaperInstance {
         self.flush_pointer();
     }
 
+    /// Send the FPS cap to the page. `None` means uncapped.
+    ///
+    /// No script is sent twice in a row with the same value.
+    pub fn set_fps_cap(&mut self, cap: Option<u32>) {
+        if self.fps_cap == Some(cap) {
+            return;
+        }
+        self.fps_cap = Some(cap);
+        if self.host.is_none() {
+            return;
+        }
+        self.eval(&bridge::fps_cap_script(cap));
+    }
+
+    /// The last FPS cap sent to this page.
+    pub fn fps_cap(&self) -> Option<u32> {
+        self.fps_cap.unwrap_or(None)
+    }
+
     /// Set `document.hidden` and stop audio, telemetry, and pointer injection.
     pub fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
@@ -207,6 +228,7 @@ impl WebWallpaperInstance {
             last_audio: None,
             last_telemetry: None,
             last_pointer: None,
+            fps_cap: None,
         }
     }
 }

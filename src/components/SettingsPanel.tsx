@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
 import {
   autostartStatus,
   defaultLibraryPath,
@@ -13,7 +14,7 @@ import {
   type ThemeMode,
 } from "../settings";
 import type { ExtensionStatus, ScaleMode } from "../types";
-import { IconCheckCircle, IconRefresh, IconStop } from "./ui/Icons";
+import { IconCheckCircle, IconFolder, IconRefresh, IconStop } from "./ui/Icons";
 import { Badge, Button, SegmentedControl, Switch } from "./ui/Primitives";
 
 interface SettingsPanelProps {
@@ -178,6 +179,29 @@ export function SettingsPanel({
               spellCheck={false}
               className="h-9 min-w-[240px] flex-1 rounded-[var(--radius-sm)] border border-border bg-input px-3 font-mono text-xs text-foreground"
             />
+            <Button
+              variant="primary"
+              size="md"
+              onClick={async () => {
+                try {
+                  const picked = await openFolderDialog({
+                    directory: true,
+                    multiple: false,
+                    title: "Choose a wallpaper folder",
+                    defaultPath: settings.libraryPath || undefined,
+                  });
+                  if (typeof picked !== "string" || !picked) return;
+                  setPathDraft(picked);
+                  patch({ libraryPath: picked });
+                  onNotify("success", "Library folder saved", picked);
+                } catch (err) {
+                  onNotify("error", "Could not open the folder picker", errorText(err));
+                }
+              }}
+            >
+              <IconFolder size={14} />
+              <span>Browse</span>
+            </Button>
             <Button
               variant="secondary"
               size="md"
@@ -488,11 +512,11 @@ export function SettingsPanel({
             </p>
           </div>
           <Switch
-            label="Start the engine at sign-in"
+            label="Start the engine at sign-in and restore the last wallpaper"
             description={
               autostart
-                ? "Listed in your user sign-in entries."
-                : "A wallpaper returns only when Iris starts."
+                ? "Listed in your sign-in entries. The last wallpaper returns a few seconds after you sign in."
+                : "Off: no wallpaper starts by itself when you sign in."
             }
             checked={autostart}
             disabled={autostartBusy}

@@ -330,7 +330,9 @@ fn try_bytes(path: &str, bytes: &[u8]) -> Option<DecodedTexture> {
         return decode_tex(bytes).ok().flatten();
     }
     match extension {
-        Some("png" | "jpg" | "jpeg" | "gif" | "bmp") => decode_memory(bytes).ok(),
+        Some(
+            "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "ico",
+        ) => decode_memory(bytes).ok(),
         _ => None,
     }
 }
@@ -416,6 +418,14 @@ fn extension_lower(path: &str) -> Option<&str> {
         Some("gif")
     } else if ext.eq_ignore_ascii_case("bmp") {
         Some("bmp")
+    } else if ext.eq_ignore_ascii_case("webp") {
+        Some("webp")
+    } else if ext.eq_ignore_ascii_case("tif") {
+        Some("tif")
+    } else if ext.eq_ignore_ascii_case("tiff") {
+        Some("tiff")
+    } else if ext.eq_ignore_ascii_case("ico") {
+        Some("ico")
     } else if ext.eq_ignore_ascii_case("tex") {
         Some("tex")
     } else {

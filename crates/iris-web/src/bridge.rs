@@ -73,8 +73,26 @@ pub fn pointer_script(x: f32, y: f32) -> Option<String> {
 pub fn visibility_script(hidden: bool) -> String {
     let flag = if hidden { "true" } else { "false" };
     let state = if hidden { "hidden" } else { "visible" };
+    // A page that was paused may have lost its video play() promise. Start the
+    // media again when the page becomes visible so the wallpaper never sticks.
+    let resume = if hidden {
+        ""
+    } else {
+        r#"if(!hidden){var v=document.querySelectorAll("video");for(var i=0;i<v.length;i++){try{var p=v[i].play();if(p&&p.catch){p.catch(function(){});}}catch(e){}}}"#
+    };
     format!(
-        "(function(){{var hidden={flag};try{{document.hidden=hidden;}}catch(e){{}}try{{Object.defineProperty(document,\"hidden\",{{configurable:true,get:function(){{return hidden;}}}});}}catch(e){{}}try{{Object.defineProperty(document,\"visibilityState\",{{configurable:true,get:function(){{return \"{state}\";}}}});}}catch(e){{}}try{{document.dispatchEvent(new Event(\"visibilitychange\"));}}catch(e){{}}if(window.iris){{window.iris.paused=hidden;}}}})();"
+        "(function(){{var hidden={flag};try{{document.hidden=hidden;}}catch(e){{}}try{{Object.defineProperty(document,\"hidden\",{{configurable:true,get:function(){{return hidden;}}}});}}catch(e){{}}try{{Object.defineProperty(document,\"visibilityState\",{{configurable:true,get:function(){{return \"{state}\";}}}});}}catch(e){{}}try{{document.dispatchEvent(new Event(\"visibilitychange\"));}}catch(e){{}}if(window.iris){{window.iris.paused=hidden;}}{resume}}})();"
+    )
+}
+
+/// FPS cap push. `None` (uncapped) is sent as `0`.
+///
+/// The page reads `window.iris.fpsCap` and listens for the `iris-fps-cap`
+/// event, whose `detail` is the new cap (0 for uncapped).
+pub fn fps_cap_script(cap: Option<u32>) -> String {
+    let value = cap.unwrap_or(0);
+    format!(
+        "(function(){{if(!window.iris){{window.iris={{}};}}window.iris.fpsCap={value};try{{window.dispatchEvent(new CustomEvent(\"iris-fps-cap\",{{detail:{value}}}));}}catch(e){{}}}})();"
     )
 }
 
@@ -131,6 +149,14 @@ mod tests {
         assert!(hidden.contains("visibilitychange"));
         assert!(hidden.contains("hidden"));
         assert!(visibility_script(false).contains("visible"));
+
+        let capped = fps_cap_script(Some(15));
+        assert!(capped.contains("fpsCap=15"));
+        assert!(capped.contains("iris-fps-cap"));
+        assert!(capped.contains("detail:15"));
+        let uncapped = fps_cap_script(None);
+        assert!(uncapped.contains("fpsCap=0"));
+        assert!(uncapped.contains("detail:0"));
     }
 
     #[test]

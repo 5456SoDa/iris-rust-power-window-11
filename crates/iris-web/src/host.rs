@@ -300,10 +300,13 @@ mod platform {
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut builder = webview_builder(&mut context, root, &entry, init.clone(), bounds)?;
             use wry::WebViewBuilderExtWindows;
+            // The wallpaper sits behind the desktop, so WebView2 would treat it as
+            // occluded and stop painting after a fullscreen app covers the screen.
+            // These switches keep the page drawing while it is hidden.
             let browser_args = if software {
-                "--disable-gpu --disable-gpu-compositing --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
+                "--disable-gpu --disable-gpu-compositing --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=CalculateNativeWinOcclusion"
             } else {
-                "--autoplay-policy=no-user-gesture-required"
+                "--autoplay-policy=no-user-gesture-required --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=CalculateNativeWinOcclusion"
             };
             builder = builder.with_additional_browser_args(browser_args);
             let view = builder

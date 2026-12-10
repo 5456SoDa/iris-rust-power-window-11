@@ -33,10 +33,15 @@ pub(crate) fn web_project(source: &WallpaperSource) -> Result<Option<iris_web::W
 }
 
 /// Push the latest spectrum and telemetry while the slot is playing.
+///
+/// Also pushes the effective FPS cap (wallpaper cap, lowered on battery) so
+/// the page can throttle video and GIF. `set_fps_cap` drops repeats.
 pub(crate) fn drive(slot: &mut WebSlot, audio: &AudioFftData, telemetry: &TelemetrySnapshot) {
     if slot.state != RunState::Playing {
         return;
     }
+    let cap = crate::policy::effective_fps(&slot.config, telemetry.on_battery);
+    slot.instance.set_fps_cap(cap);
     if slot.config.audio_reactive {
         slot.instance.push_audio(&audio.bands_16, &audio.bands_64);
     } else {

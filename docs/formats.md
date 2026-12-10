@@ -6,7 +6,8 @@ package, from `project.json`.
 ## Still image
 
 `source.kind` is `image`. The file must be a regular file of at most 256 MiB.
-Decodable types are PNG, JPEG, GIF, and BMP. The image is uploaded as RGBA.
+Decodable types are PNG, JPEG, GIF, BMP, WebP, TIFF, and ICO. An animated GIF is
+played through the web page path, not as a still. The image is uploaded as RGBA.
 
 `scale` controls fit: `fill` covers the output, `fit` letterboxes, `stretch`
 ignores aspect, `center` draws at native size.

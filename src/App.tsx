@@ -82,6 +82,7 @@ function App() {
     saveSettings(settings);
   }, [settings]);
 
+
   useEffect(() => {
     const root = document.documentElement;
     if (settings.theme === "dark") {
@@ -509,6 +510,7 @@ function App() {
                     favorites: toggleSaved(current.favorites, saved),
                   }));
                 }}
+                onFolderChange={(path) => updateSettings({ libraryPath: path })}
                 onStartSlideshow={(items, everySeconds) => {
                   const playlist = items.map((entry) => ({
                     path: entry.path,

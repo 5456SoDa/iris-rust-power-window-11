@@ -66,7 +66,25 @@ struct App {
     pause_on_game: bool,
     webs: HashMap<String, crate::loader::WebSlot>,
     web_broadcast: Option<WallpaperConfig>,
+    /// The last wallpaper that was saved and must come back after a restart.
+    restore: Option<PendingRestore>,
+    /// Latest lock probe result, refreshed once a second.
+    locked_now: bool,
+    lock_checked_at: Instant,
 }
+
+/// A saved wallpaper that is tried again until the desktop can show it.
+struct PendingRestore {
+    config: WallpaperConfig,
+    next: Instant,
+    attempts: u32,
+}
+
+/// How often and how long the daemon retries the saved wallpaper at startup.
+const RESTORE_INTERVAL: Duration = Duration::from_secs(1);
+const RESTORE_ATTEMPTS: u32 = 60;
+/// The lock probe opens the input desktop, so it runs once a second, not a frame.
+const LOCK_PROBE_INTERVAL: Duration = Duration::from_millis(1000);
 
 struct Pending {
     payload: Vec<u8>,
@@ -137,16 +155,20 @@ async fn serve_async(
         pause_on_game,
         webs: HashMap::new(),
         web_broadcast: None,
+        restore: None,
+        locked_now: false,
+        lock_checked_at: Instant::now(),
     };
     tracing::info!("listening on {name}");
 
+    // At sign-in the desktop and Explorer may not exist yet, so a single apply
+    // fails and the wallpaper would be lost. `restore_step` retries in `tick`.
     if restore_wallpaper {
-        if let Some(saved) = crate::desktop_bg::load_active() {
-            tracing::info!("restoring wallpaper {}", saved.id);
-            if let Err(err) = app.apply(saved) {
-                tracing::warn!("restore wallpaper: {err}");
-            }
-        }
+        app.restore = crate::desktop_bg::load_active().map(|config| PendingRestore {
+            config,
+            next: Instant::now(),
+            attempts: 0,
+        });
     }
 
     // The frame timer is adaptive: see `App::frame_period`.
@@ -270,6 +292,7 @@ impl App {
     }
 
     fn tick(&mut self) {
+        self.restore_step();
         match pump_messages() {
             PumpEvent::DisplayChange => self.hotplug(),
             PumpEvent::ExplorerRestart => self.reattach_desktop(),
@@ -319,8 +342,49 @@ impl App {
         }
     }
 
+    /// Apply the saved wallpaper again until it works or the retries run out.
+    fn restore_step(&mut self) {
+        let Some(pending) = self.restore.as_ref() else {
+            return;
+        };
+        if Instant::now() < pending.next {
+            return;
+        }
+        let config = pending.config.clone();
+        let attempts = pending.attempts + 1;
+        match self.apply(config) {
+            Ok(_) => {
+                tracing::info!("restored the saved wallpaper");
+                self.restore = None;
+            }
+            Err(err) => {
+                if attempts >= RESTORE_ATTEMPTS {
+                    tracing::warn!("restore wallpaper gave up: {err}");
+                    self.restore = None;
+                } else {
+                    tracing::debug!("restore wallpaper retry {attempts}/{RESTORE_ATTEMPTS}: {err}");
+                    if let Some(pending) = self.restore.as_mut() {
+                        pending.attempts = attempts;
+                        pending.next = Instant::now() + RESTORE_INTERVAL;
+                    }
+                }
+            }
+        }
+    }
+
+    /// True while Windows shows the lock screen. Refreshed once a second.
+    fn locked(&mut self) -> bool {
+        let now = Instant::now();
+        if now.duration_since(self.lock_checked_at) >= LOCK_PROBE_INTERVAL {
+            self.lock_checked_at = now;
+            self.locked_now = iris_backend_windows::session_locked();
+        }
+        self.locked_now
+    }
+
     fn apply_context(&mut self) {
-        let fullscreen = self.telemetry.is_fullscreen_app_active();
+        // A locked screen is not visible, so the wallpaper sleeps as well.
+        let fullscreen = self.telemetry.is_fullscreen_app_active() || self.locked();
         let daemon_fullscreen = self.pause_on_fullscreen;
         let daemon_game = self.pause_on_game;
         for slot in self.slots.values_mut() {
@@ -347,7 +411,8 @@ impl App {
     }
 
     fn sync_webs(&mut self) {
-        let fullscreen = self.telemetry.is_fullscreen_app_active();
+        let locked = self.locked();
+        let fullscreen = self.telemetry.is_fullscreen_app_active() || locked;
         let daemon_fullscreen = self.pause_on_fullscreen;
         let daemon_game = self.pause_on_game;
         for slot in self.webs.values_mut() {

@@ -55,6 +55,35 @@ pub fn enable_dpi_awareness() {
     }
 }
 
+/// True when this process can no longer open the input desktop.
+///
+/// Windows locks the session by switching to the secure desktop. A normal
+/// process cannot open that desktop, so the open call fails. The call does not
+/// switch or change the desktop.
+#[allow(unsafe_code)]
+pub fn session_locked() -> bool {
+    use windows::Win32::System::StationsAndDesktops::{
+        CloseDesktop, OpenInputDesktop, DESKTOP_ACCESS_FLAGS, DESKTOP_CONTROL_FLAGS,
+        DESKTOP_SWITCHDESKTOP,
+    };
+
+    // SAFETY: `OpenInputDesktop` returns a desktop handle that is closed below
+    // before this function returns. The desktop is never switched.
+    match unsafe {
+        OpenInputDesktop(
+            DESKTOP_CONTROL_FLAGS(0),
+            false,
+            DESKTOP_ACCESS_FLAGS(DESKTOP_SWITCHDESKTOP.0),
+        )
+    } {
+        Ok(desktop) => {
+            let _ = unsafe { CloseDesktop(desktop) };
+            false
+        }
+        Err(_) => true,
+    }
+}
+
 /// What the last pump observed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PumpEvent {

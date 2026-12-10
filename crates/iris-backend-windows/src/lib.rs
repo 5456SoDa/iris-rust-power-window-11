@@ -27,4 +27,6 @@ pub use inject::{embed_window, parent_under_desktop};
 #[cfg(windows)]
 pub use monitors::{enumerate_monitors, DisplayMonitor};
 #[cfg(windows)]
-pub use window::{enable_dpi_awareness, pump_messages, DesktopWindow, NativeWindow, PumpEvent};
+pub use window::{
+    enable_dpi_awareness, pump_messages, session_locked, DesktopWindow, NativeWindow, PumpEvent,
+};

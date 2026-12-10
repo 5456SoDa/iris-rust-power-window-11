@@ -25,6 +25,7 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(client.clone())
         .invoke_handler(tauri::generate_handler![
             commands::get_system_monitors,
@@ -47,6 +48,7 @@ pub fn run() {
             import_url::import_media_url,
         ])
         .setup(move |app| {
+            commands::ensure_autostart_once();
             install_tray(app, client, quitting)?;
             Ok(())
         })

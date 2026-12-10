@@ -19,6 +19,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 
+/// FPS cap baked into a generated page when the webview has not taken a live
+/// update yet. `None` means uncapped.
+fn page_cap(config: &WallpaperConfig) -> Option<u32> {
+    crate::policy::effective_fps(config, false)
+}
+
 const SCHEMA: &str = "org.gnome.desktop.background";
 
 /// One still image currently shown as the session background.
@@ -60,6 +66,7 @@ pub(crate) fn video_project(
             config.playback.muted,
             config.playback.looping,
             clip,
+            page_cap(config),
         ),
     )?;
     let directory = video_stage_dir().join(&slot);
@@ -293,7 +300,7 @@ pub(crate) fn gif_project(
     config: &WallpaperConfig,
 ) -> Result<iris_web::WebProject, Error> {
     let slot = sanitize_slot(slot_key);
-    stage_media(&slot, gif, "clip.gif", &gif_page(config.scale))?;
+    stage_media(&slot, gif, "clip.gif", &gif_page(config.scale, page_cap(config)))?;
     let directory = video_stage_dir().join(&slot);
     let root = iris_web::AssetRoot::directory(&directory)?;
     let port = video_port()?;
@@ -334,8 +341,20 @@ fn stage_media(slot: &str, source: &Path, name: &str, html: &str) -> Result<(), 
 }
 
 /// HTML document that loops an animated GIF.
-pub(crate) fn gif_page(scale: ScaleMode) -> String {
+///
+/// Uncapped, the `<img>` itself is shown. With a cap, the page draws the
+/// image to a canvas at most `cap` times a second, so the screen repaints
+/// at the cap even though the GIF keeps animating underneath. The daemon
+/// sends live cap changes as an `iris-fps-cap` event (0 = uncapped).
+pub(crate) fn gif_page(scale: ScaleMode, cap: Option<u32>) -> String {
     let fit = fit_css(scale);
+    let mode = match scale {
+        ScaleMode::Fill => "cover",
+        ScaleMode::Fit => "contain",
+        ScaleMode::Stretch => "fill",
+        ScaleMode::Center => "none",
+    };
+    let cap_value = cap.unwrap_or(0);
     format!(
         r#"<!doctype html>
 <html>
@@ -345,10 +364,46 @@ pub(crate) fn gif_page(scale: ScaleMode) -> String {
 <style>
 html,body{{margin:0;height:100%;background:#000;overflow:hidden}}
 img{{position:fixed;inset:0;width:100vw;height:100vh;object-fit:{fit}}}
+canvas{{position:fixed;inset:0;width:100vw;height:100vh;background:#000}}
 </style>
 </head>
 <body>
-<img src="clip.gif" alt="">
+<img id="gif" src="clip.gif" alt="">
+<canvas id="stage"></canvas>
+<script>
+const img=document.getElementById("gif");
+const canvas=document.getElementById("stage");
+const ctx=canvas.getContext("2d");
+var fpsCap={cap_value};
+var lastDraw=0;
+function wallpaperPaused(){{return !!(window.iris&&window.iris.paused);}}
+window.addEventListener("iris-fps-cap",function(e){{fpsCap=e.detail||0;applyMode();}});
+function sizeCanvas(){{canvas.width=window.innerWidth;canvas.height=window.innerHeight;draw();}}
+function draw() {{
+  if(!img.naturalWidth||!img.naturalHeight)return;
+  const cw=canvas.width,ch=canvas.height,iw=img.naturalWidth,ih=img.naturalHeight;
+  ctx.fillStyle='#000';ctx.fillRect(0,0,cw,ch);
+  let dw=iw,dh=ih,dx=(cw-iw)/2,dy=(ch-ih)/2;
+  const mode="{mode}";
+  if(mode==="cover"){{const s=Math.max(cw/iw,ch/ih);dw=iw*s;dh=ih*s;dx=(cw-dw)/2;dy=(ch-dh)/2;}}
+  else if(mode==="contain"){{const s=Math.min(cw/iw,ch/ih);dw=iw*s;dh=ih*s;dx=(cw-dw)/2;dy=(ch-dh)/2;}}
+  else if(mode==="fill"){{dw=cw;dh=ch;dx=0;dy=0;}}
+  try{{ctx.drawImage(img,dx,dy,dw,dh);}}catch(e){{}}
+}}
+function applyMode() {{
+  const capped=fpsCap>0;
+  img.style.display=capped?"none":"block";
+  canvas.style.display=capped?"block":"none";
+  if(capped)draw();
+}}
+function tick(now) {{
+  if(!wallpaperPaused()&&fpsCap>0&&now-lastDraw>=1000/fpsCap){{lastDraw=now;draw();}}
+  requestAnimationFrame(tick);
+}}
+img.addEventListener("load",function(){{applyMode();}});
+window.addEventListener("resize",sizeCanvas);
+sizeCanvas();applyMode();requestAnimationFrame(tick);
+</script>
 </body>
 </html>
 "#
@@ -363,7 +418,9 @@ pub(crate) fn video_page(
     muted: bool,
     looping: bool,
     clip: &str,
+    cap: Option<u32>,
 ) -> String {
+    let cap_value = cap.unwrap_or(0);
     let fit = fit_css(scale);
     let rate = if rate.is_finite() && rate > 0.0 && rate <= 8.0 {
         rate
@@ -400,9 +457,23 @@ clip.volume={volume:.4};
 clip.addEventListener("playing",function(){{status.remove();}});
 clip.addEventListener("error",function(){{status.textContent="This video did not start";}});
 function wallpaperPaused(){{return !!(window.iris&&window.iris.paused);}}
+var fpsCap={cap_value};
+var throttled=false;
+window.addEventListener("iris-fps-cap",function(e){{fpsCap=e.detail||0;if(fpsCap===0&&throttled&&!wallpaperPaused()){{throttled=false;clip.play();}}}});
+if(clip.requestVideoFrameCallback){{
+  var frames=0;var windowStart=performance.now();
+  var onFrame=function(now){{
+    frames++;
+    const elapsed=now-windowStart;
+    if(elapsed>=1000){{frames=0;windowStart=now;}}
+    else if(fpsCap>0&&frames>fpsCap&&!throttled){{throttled=true;try{{clip.pause();}}catch(e){{}}setTimeout(function(){{throttled=false;if(!wallpaperPaused()&&!clip.ended){{try{{clip.play();}}catch(e){{}}}}}} ,Math.max(0,1000-elapsed));}}
+    clip.requestVideoFrameCallback(onFrame);
+  }};
+  clip.requestVideoFrameCallback(onFrame);
+}}
 setInterval(function(){{
   if(wallpaperPaused()){{if(!clip.paused)clip.pause();}}
-  else if(clip.paused&&!clip.ended){{clip.play();}}
+  else if(clip.paused&&!clip.ended&&!throttled){{clip.play();}}
 }},400);
 clip.play();
 </script>
@@ -709,7 +780,7 @@ mod tests {
 
     #[test]
     fn video_page_covers_and_names_the_clip() {
-        let page = video_page(ScaleMode::Fill, 1.0, 0.5, true, true, "clip.mp4");
+        let page = video_page(ScaleMode::Fill, 1.0, 0.5, true, true, "clip.mp4", None);
         assert!(page.contains("object-fit:cover"));
         assert!(page.contains("width:100vw"));
         assert!(page.contains("src=\"clip.mp4\""));
@@ -723,9 +794,22 @@ mod tests {
         assert!(page.contains(" muted"));
         assert!(page.contains(" loop"));
         assert!(page.contains("playbackRate=1.0000"));
-        let fit = video_page(ScaleMode::Fit, 1.0, 1.0, false, false, "clip.mp4");
+        assert!(page.contains("var fpsCap=0;"));
+        assert!(page.contains("iris-fps-cap"));
+        assert!(page.contains("requestVideoFrameCallback"));
+        let capped = video_page(ScaleMode::Fill, 1.0, 0.5, true, true, "clip.mp4", Some(15));
+        assert!(capped.contains("var fpsCap=15;"));
+        let gif = gif_page(ScaleMode::Fill, Some(15));
+        assert!(gif.contains("var fpsCap=15;"));
+        assert!(gif.contains("drawImage"));
+        assert!(gif.contains("requestAnimationFrame"));
+        let gif_open = gif_page(ScaleMode::Fill, None);
+        assert!(gif_open.contains("var fpsCap=0;"));
+        let fit = video_page(ScaleMode::Fit, 1.0, 1.0, false, false, "clip.mp4", None);
         assert!(fit.contains("object-fit:contain"));
         assert!(!fit.contains(" muted"));
+        let capped_fit = video_page(ScaleMode::Fit, 1.0, 1.0, false, false, "clip.mp4", Some(15));
+        assert!(capped_fit.contains("var fpsCap=15;"));
     }
 
     #[test]

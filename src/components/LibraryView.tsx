@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
 import {
   defaultLibraryPath,
   errorText,
@@ -43,6 +44,7 @@ interface LibraryViewProps {
   onApplyEntry: (entry: LibraryEntry) => void;
   onToggleFavorite: (entry: LibraryEntry) => void;
   onStartSlideshow: (items: LibraryEntry[], everySeconds: number) => void;
+  onFolderChange?: (path: string) => void;
   applyPending: boolean;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
 }
@@ -94,6 +96,7 @@ export function LibraryView({
   onApplyEntry,
   onToggleFavorite,
   onStartSlideshow,
+  onFolderChange,
   applyPending,
   searchInputRef,
 }: LibraryViewProps) {
@@ -194,8 +197,12 @@ export function LibraryView({
     }
   }, []);
 
+  // Only the first load uses `initialPath`. Later updates come from this view
+  // saving the folder it just opened, and must not reopen it.
+  const startedRef = useRef(false);
+
   const openFolder = useCallback(
-    async (targetPath: string) => {
+    async (targetPath: string, remember = true) => {
       setLoading(true);
       setError(null);
       setPicked([]);
@@ -207,6 +214,7 @@ export function LibraryView({
         setPathInput(listing.path);
         setParentFolder(listing.parent);
         setEntries(listing.entries);
+        if (remember) onFolderChange?.(listing.path);
         await hydrateThumbs(listing.entries, true);
       } catch (err) {
         setError(errorText(err));
@@ -214,26 +222,39 @@ export function LibraryView({
         setLoading(false);
       }
     },
-    [hydrateThumbs],
+    [hydrateThumbs, onFolderChange],
   );
 
   useEffect(() => {
-    let active = true;
+    if (startedRef.current) return;
+    startedRef.current = true;
     void (async () => {
       try {
         const startPath = initialPath.trim() || (await defaultLibraryPath());
-        if (active) await openFolder(startPath);
+        await openFolder(startPath, false);
       } catch (err) {
-        if (active) {
-          setError(errorText(err));
-          setLoading(false);
-        }
+        setError(errorText(err));
+        setLoading(false);
       }
     })();
-    return () => {
-      active = false;
-    };
   }, [initialPath, openFolder]);
+
+  async function browseFolder() {
+    try {
+      const picked = await openFolderDialog({
+        directory: true,
+        multiple: false,
+        title: "Choose a wallpaper folder",
+        defaultPath: folder || undefined,
+      });
+      if (typeof picked !== "string" || !picked) return;
+      setFilter("all");
+      setEditingPath(false);
+      await openFolder(picked);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
 
   // Hydrate thumbnails for cross-folder favorites when viewing Favorites tab
   useEffect(() => {
@@ -357,6 +378,16 @@ export function LibraryView({
         }}
         className="glass-panel flex flex-wrap items-center gap-2 rounded-[var(--radius-lg)] border p-2.5"
       >
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={loading}
+          onClick={() => void browseFolder()}
+          title="Choose a folder in a file dialog"
+        >
+          <IconFolder size={15} />
+          <span>Browse</span>
+        </Button>
         <Button
           variant="ghost"
           size="sm"

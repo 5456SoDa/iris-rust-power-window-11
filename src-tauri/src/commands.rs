@@ -312,10 +312,13 @@ pub(crate) fn inspect_path(path: &Path) -> Result<Inspection, String> {
     match extension(path).as_deref() {
         Some("mp4" | "webm" | "mkv" | "mov" | "m4v" | "avi") => Ok(video_inspection(path)),
         Some("pkg") => inspect_package(path),
-        Some("png" | "jpg" | "jpeg" | "gif" | "bmp") => inspect_image(path, meta.len()),
+        Some("png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "ico") => {
+            inspect_image(path, meta.len())
+        }
         _ => Err(format!(
-            "{} is not a .pkg, scene folder, video, or image",
-            path.display()
+            "{} is not a .pkg, scene folder, video, or a supported image ({})",
+            path.display(),
+            IMAGE_EXTENSIONS
         )),
     }
 }
@@ -648,10 +651,15 @@ fn list_path(path: &Path) -> Result<LibraryListing, String> {
     })
 }
 
+/// Image extensions the library lists, for the error message.
+const IMAGE_EXTENSIONS: &str = "png, jpg, jpeg, gif, bmp, webp, tif, tiff, ico";
+
 fn file_kind(path: &Path) -> Option<&'static str> {
     match extension(path).as_deref() {
         Some("pkg") => Some("package"),
-        Some("png" | "jpg" | "jpeg" | "gif" | "bmp") => Some("image"),
+        Some("png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "ico") => {
+            Some("image")
+        }
         Some("mp4" | "webm" | "mkv" | "mov" | "m4v" | "avi") => Some("video"),
         _ => None,
     }
@@ -831,6 +839,49 @@ fn autostart_write(_enabled: bool) -> Result<(), String> {
     Err("sign-in start is only supported on Windows".to_owned())
 }
 
+/// Marker that the first-run sign-in entry was handled.
+#[cfg(windows)]
+fn autostart_marker() -> Option<PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA")?;
+    Some(
+        PathBuf::from(base)
+            .join("iris")
+            .join("state")
+            .join("autostart-initialized"),
+    )
+}
+
+/// First run only: put the engine in the user's sign-in list so the last
+/// wallpaper comes back after a restart. The Settings switch turns it off later
+/// and the marker stops this function from adding it again.
+#[cfg(windows)]
+pub(crate) fn ensure_autostart_once() {
+    let Some(marker) = autostart_marker() else {
+        return;
+    };
+    if marker.is_file() {
+        return;
+    }
+    if !autostart_enabled() {
+        if let Err(err) = autostart_write(true) {
+            // Leave the marker out, so the next launch tries again.
+            tracing::warn!("sign-in start: {err}");
+            return;
+        }
+        tracing::info!("added the engine to the sign-in list");
+    }
+    if let Some(parent) = marker.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Err(err) = fs::write(&marker, b"done\n") {
+        tracing::warn!("sign-in marker: {err}");
+    }
+}
+
+/// Sign-in start is a Windows feature.
+#[cfg(not(windows))]
+pub(crate) fn ensure_autostart_once() {}
+
 /// True when the engine starts with the user's session.
 #[tauri::command]
 pub async fn autostart_status() -> Result<bool, String> {
@@ -926,6 +977,15 @@ mod tests {
         assert!(inspection.preview_data_url.is_none());
         assert!(inspection.description.contains("daemon"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn webp_tiff_and_ico_are_images() {
+        for name in ["shore.webp", "scan.tif", "scan.tiff", "icon.ico"] {
+            let path = Path::new(name);
+            assert_eq!(file_kind(path), Some("image"), "{name}");
+        }
+        assert_eq!(file_kind(Path::new("notes.txt")), None);
     }
 
     #[test]
