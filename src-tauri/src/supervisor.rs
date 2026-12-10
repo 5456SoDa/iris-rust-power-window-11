@@ -30,44 +30,52 @@ pub async fn ensure_running(client: &DaemonClient) -> Result<(), SupervisorError
     ensure_with(client, spawn_iris_daemon).await
 }
 
-async fn ensure_with<F, Fut>(client: &DaemonClient, spawn: F) -> Result<(), SupervisorError>
+async fn ensure_with<F, Fut>(client: &DaemonClient, mut spawn: F) -> Result<(), SupervisorError>
 where
-    F: FnOnce() -> Fut,
+    F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<(), String>>,
     Fut: Send,
 {
     let _guard = client.lock_supervisor().await;
     // A daemon left over from an older install can still answer the pipe
     // after its exe is gone. That copy has no new fixes and blocks the
-    // fresh one. When the answering exe is not the daemon beside this
-    // manager, ask it to shut down, then spawn the sibling below. The
-    // spawn closure is sibling-first, so we never fall back to an old
-    // daemon on PATH.
-    if let Ok((_protocol, exe)) = client.ping_exe().await {
-        if daemon_is_current(&exe) {
-            return Ok(());
-        }
-        let _ = client.shutdown_daemon().await;
-        let _ = crate::client::DaemonClient::disconnect_for_supervisor(client).await;
-    }
-    let spawned = spawn().await;
+    // fresh one. So every successful ping must name the daemon beside
+    // this manager, not just answer. An old daemon cannot name itself
+    // (empty exe), so it never passes that check. When the answering exe
+    // is wrong, ask it to shut down and spawn the sibling (the spawn
+    // closure is sibling-first, so we never fall back to an old daemon
+    // on PATH), then keep checking on the next rounds.
     let started = std::time::Instant::now();
     let mut delay = Duration::from_millis(100);
     let mut last_error = String::from("socket is not active");
+    let mut spawned = false;
+    let mut spawn_result: Result<(), String> = Err(String::from("iris-daemon was not spawned"));
     while started.elapsed() < BUDGET {
+        match client.ping_exe().await {
+            Ok((_protocol, exe)) if daemon_is_current(&exe) => return Ok(()),
+            Ok(_) => {
+                let _ = client.shutdown_daemon().await;
+                let _ = crate::client::DaemonClient::disconnect_for_supervisor(client).await;
+                spawn_result = spawn().await;
+                spawned = true;
+            }
+            Err(err) => {
+                last_error = err.to_string();
+                if !spawned {
+                    spawn_result = spawn().await;
+                    spawned = true;
+                }
+            }
+        }
         let remaining = BUDGET.saturating_sub(started.elapsed());
         if remaining.is_zero() {
             break;
         }
         tokio::time::sleep(delay.min(remaining)).await;
-        match client.ping().await {
-            Ok(_) => return Ok(()),
-            Err(err) => last_error = err.to_string(),
-        }
         delay = delay.saturating_mul(2).min(Duration::from_millis(800));
     }
     let socket = client.socket_path().display();
-    let message = match spawned {
+    let message = match spawn_result {
         Ok(()) => {
             format!("iris-daemon did not open its socket {socket} within 3 seconds ({last_error})")
         }
@@ -130,47 +138,23 @@ fn sibling_daemon() -> Option<PathBuf> {
 
 /// True when the daemon that answered ping is the exe beside this manager.
 fn daemon_is_current(answering_exe: &str) -> bool {
-    let Some(sibling) = sibling_daemon() else {
+    daemon_is_current_with(answering_exe, sibling_daemon().as_deref())
+}
+
+fn daemon_is_current_with(answering_exe: &str, sibling: Option<&std::path::Path>) -> bool {
+    let Some(sibling) = sibling else {
         // No sibling (dev run). Do not tear down a working daemon.
         return true;
     };
     if answering_exe.is_empty() {
-        // Old daemon predates the exe field. Fall back to the autostart
-        // value: when it does not point at the sibling, the answering
-        // daemon came from the old install.
-        #[cfg(windows)]
-        if let Some(saved) = saved_autostart_path() {
-            return saved.display().to_string().eq_ignore_ascii_case(&sibling.display().to_string());
-        }
-        return true;
+        // Old daemon predates the exe field, so it cannot prove it is the
+        // one beside this manager. Never accept it when a sibling
+        // exists. Do not fall back to the autostart value either: the
+        // manager rewrites that value to the sibling on launch, before
+        // this check runs, so it would wave the old daemon through.
+        return false;
     }
     answering_exe.eq_ignore_ascii_case(&sibling.display().to_string())
-}
-
-#[cfg(windows)]
-fn saved_autostart_path() -> Option<PathBuf> {
-    let output = std::process::Command::new("reg")
-        .args([
-            "query",
-            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
-            "/v",
-            "IrisDaemon",
-        ])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    for line in text.lines() {
-        if let Some(after) = line.split_once("REG_SZ") {
-            let value = after.1.trim().trim_matches('"');
-            if !value.is_empty() {
-                return Some(PathBuf::from(value));
-            }
-        }
-    }
-    None
 }
 
 fn daemon_file_name() -> &'static str {
@@ -234,6 +218,31 @@ mod tests {
             elapsed < Duration::from_secs(6),
             "backoff ran long: {elapsed:?}"
         );
+    }
+
+    #[test]
+    fn empty_exe_never_passes_when_a_sibling_exists() {
+        let sibling = PathBuf::from("C:/apps/iris/iris-daemon.exe");
+        assert!(!daemon_is_current_with("", Some(&sibling)));
+    }
+
+    #[test]
+    fn only_the_sibling_exe_passes() {
+        let sibling = PathBuf::from("C:/apps/iris/iris-daemon.exe");
+        assert!(daemon_is_current_with(
+            "c:/Apps/Iris/Iris-Daemon.EXE",
+            Some(&sibling)
+        ));
+        assert!(!daemon_is_current_with(
+            "C:/Program Files/iris/iris-daemon.exe",
+            Some(&sibling)
+        ));
+    }
+
+    #[test]
+    fn no_sibling_keeps_a_working_daemon() {
+        assert!(daemon_is_current_with("", None));
+        assert!(daemon_is_current_with("C:/anywhere/iris-daemon.exe", None));
     }
 
     #[cfg(unix)]
