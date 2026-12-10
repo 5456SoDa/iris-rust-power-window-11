@@ -253,7 +253,7 @@ mod tests {
         assert!(SHIM.contains("applyGeneralProperties"));
         assert!(SHIM.contains("window.iris"));
         assert!(SHIM.contains("window.ipc.postMessage"));
-        assert!(SHIM.contains("0.1.0"));
+        assert!(SHIM.contains("0.1.1"));
     }
 
     #[test]

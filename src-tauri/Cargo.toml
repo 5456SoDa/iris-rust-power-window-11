@@ -1,6 +1,6 @@
 [package]
 name = "iris"
-version = "0.1.0"
+version = "0.1.1"
 description = "Live wallpaper for Linux and Windows"
 authors = ["Ayoub Zulfiqar"]
 edition = "2024"

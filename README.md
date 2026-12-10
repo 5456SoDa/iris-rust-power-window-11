@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  Version <code>0.1.0</code> · IPC Protocol <code>v1</code> · Licensed under <a href="LICENSE">Apache 2.0</a>
+  Version <code>0.1.1</code> · IPC Protocol <code>v1</code> · Licensed under <a href="LICENSE">Apache 2.0</a>
 </p>
 
 ---
@@ -21,10 +21,10 @@ Get the latest build from the [Releases page](https://github.com/5456SoDa/iris-r
 
 | Platform | File | Notes |
 | --- | --- | --- |
-| Windows 10 / 11 (x64) | `iris_0.1.0_x64-setup.exe` | Installer. Adds a Start menu entry and an uninstaller. |
-| Linux (x64) | `iris_0.1.0_amd64.deb` | Debian package. Raw `iris` and `iris-daemon` binaries are also attached. |
+| Windows 10 / 11 (x64) | `iris_0.1.1_x64-setup.exe` | Installer. Adds a Start menu entry and an uninstaller. |
+| Linux (x64) | `iris_0.1.1_amd64.deb` | Debian package. Raw `iris` and `iris-daemon` binaries are also attached. |
 
-No code signing yet, so Windows SmartScreen may warn on first run. Choose **More info -> Run anyway**.
+Windows: this build is not code-signed yet, so SmartScreen may warn on first run. Choose **More info -> Run anyway**. Linux builds are experimental; GNOME Wayland needs the bundled Shell extension. See [Guide.md](Guide.md) and [docs/platforms.md](docs/platforms.md).
 
 ### Install and run (Windows)
 
@@ -36,7 +36,7 @@ No code signing yet, so Windows SmartScreen may warn on first run. Choose **More
 ### Install and run (Linux)
 
 ```bash
-sudo apt install ./iris_0.1.0_amd64.deb
+sudo apt install ./iris_0.1.1_amd64.deb
 iris
 ```
 
@@ -116,7 +116,6 @@ Iris is strictly a local desktop application built for the user who launches it.
 | **Linux (wlroots Wayland)** | Native `zwlr_layer_shell_v1`, paced by `wl_surface.frame` | FFmpeg (VA-API, NVDEC, software) | WebKitGTK | PipeWire / ALSA FFT via `cpal` |
 | **Linux (GNOME Wayland)** | GSettings (`picture-uri`) for stills; `iris-wallpaper@iris` extension for animated media | FFmpeg piped cleanly to Shell source | WebKitGTK via extension host | PipeWire / ALSA FFT via `cpal` |
 | **Windows 10 / 11 (`x86_64`)** | Borderless host window attached to desktop `Progman` / `WorkerW` (`Per-Monitor V2` DPI + `TaskbarCreated` recovery) | WebView2 behind desktop icons | WebView2 | WASAPI loopback FFT |
-| **macOS** | Not implemented | Not implemented | Not implemented | Not implemented |
 
 ---
 

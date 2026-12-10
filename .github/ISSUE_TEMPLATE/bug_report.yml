@@ -38,7 +38,7 @@ body:
     attributes:
       label: Commit or version
       description: Output of `git rev-parse --short HEAD`, or the release tag.
-      placeholder: 0.1.0
+      placeholder: 0.1.1
     validations:
       required: true
   - type: textarea

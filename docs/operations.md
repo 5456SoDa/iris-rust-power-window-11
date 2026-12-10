@@ -1,7 +1,7 @@
 # Operations
 
-This page is the runbook for a machine that runs Iris. Version 0.1.0 has no
-installer and no daemon config file. The process uses built-in defaults.
+This page is the runbook for a machine that runs Iris. Version 0.1.1 has
+installer packages for Windows and Linux, and no daemon config file. The process uses built-in defaults.
 
 ## Processes
 
@@ -137,4 +137,4 @@ published snapshot.
 | Directory entries walked while searching for a still | 4 096 |
 
 A wallpaper inside these caps can still be slow to decode. That stalls the
-apply call, not the process watchdog, because version 0.1.0 has no watchdog.
+apply call, not a process watchdog, because Iris has no watchdog.

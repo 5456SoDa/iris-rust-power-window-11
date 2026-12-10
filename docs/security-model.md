@@ -44,7 +44,7 @@ files and refuses to treat a symlink directory as a scene root
 
 The socket lives in the user runtime directory when `XDG_RUNTIME_DIR` is set,
 otherwise in `/tmp/iris-$UID.sock`. The daemon creates the parent directory
-with the process umask. Version 0.1.0 does not add an authentication cookie.
+with the process umask. The current release does not add an authentication cookie.
 Anyone who can connect to the socket can pause wallpapers or shut the daemon
 down. On a multi-user machine, set `XDG_RUNTIME_DIR` to a directory that is
 mode `0700`, which is the usual runtime-dir setup.

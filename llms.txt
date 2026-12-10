@@ -1,6 +1,6 @@
 # Iris
 
-> Iris is a live-wallpaper engine for Linux and Windows. `iris-daemon` presents stills, Wallpaper Engine packages, scenes, video, GIF, and HTML behind the desktop. A Tauri manager applies wallpapers over length-prefixed JSON-RPC and does not render. Version 0.1.0, protocol version 1, Apache License 2.0.
+> Iris is a live-wallpaper engine for Linux and Windows. `iris-daemon` presents stills, Wallpaper Engine packages, scenes, video, GIF, and HTML behind the desktop. A Tauri manager applies wallpapers over length-prefixed JSON-RPC and does not render. Version 0.1.1, protocol version 1, Apache License 2.0.
 
 Facts an agent needs before editing or answering:
 

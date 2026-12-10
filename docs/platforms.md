@@ -1,6 +1,6 @@
 # Platforms
 
-Version 0.1.0 supports Linux and Windows. macOS has no wallpaper backend. The
+The current release supports Linux and Windows. macOS has no wallpaper backend. The
 daemon returns an unsupported error there.
 
 ## Support matrix
