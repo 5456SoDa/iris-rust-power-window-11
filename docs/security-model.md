@@ -52,6 +52,13 @@ mode `0700`, which is the usual runtime-dir setup.
 The Windows pipe name cannot include separators. Characters outside
 `[A-Za-z0-9_-]` are dropped before the `\\.\pipe\iris-ipc-` prefix is applied.
 
+The Windows pipe is created with an explicit descriptor. SYSTEM,
+Administrators, and the signed-in user keep full control. Other accounts get
+nothing. The user entry uses the real SID from the process token, so the rule
+holds for domain and local accounts. This lets a manager started without
+elevation reach a daemon that runs elevated, which is what makes an upgrade
+remove an old elevated daemon. It does not widen access beyond one account.
+
 Frames larger than 16 MiB are rejected from the length prefix. JSON parse
 errors become protocol errors. They do not panic the server.
 

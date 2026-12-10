@@ -11,6 +11,8 @@ export interface SavedWallpaper {
 
 export interface ManagerSettings {
   theme: ThemeMode;
+  /** Hex accent colour. Empty means the built-in Iris violet. */
+  accentColor: string;
   libraryPath: string;
   scale: ScaleMode;
   volume: number;
@@ -33,10 +35,27 @@ export interface ManagerSettings {
   libraryViewMode: LibraryViewMode;
 }
 
+/** Ready-made accent colours for the appearance section. */
+export const ACCENT_PRESETS: { label: string; value: string }[] = [
+  { label: "Iris", value: "" },
+  { label: "Violet", value: "#7c3aed" },
+  { label: "Ocean", value: "#2563eb" },
+  { label: "Teal", value: "#0d9488" },
+  { label: "Forest", value: "#15803d" },
+  { label: "Amber", value: "#b45309" },
+  { label: "Rose", value: "#e11d48" },
+  { label: "Slate", value: "#475569" },
+];
+
+export function isHexColour(value: string): boolean {
+  return /^#[0-9a-f]{6}$/i.test(value);
+}
+
 const KEY = "iris.settings.v1";
 
 export const defaultSettings: ManagerSettings = {
   theme: "system",
+  accentColor: "",
   libraryPath: "",
   scale: "fill",
   volume: 1,
@@ -108,6 +127,9 @@ export function loadSettings(): ManagerSettings {
     }
     if (!Number.isFinite(next.volume) || next.volume < 0 || next.volume > 1) {
       next.volume = 1;
+    }
+    if (typeof next.accentColor !== "string" || (next.accentColor && !isHexColour(next.accentColor))) {
+      next.accentColor = "";
     }
     return next;
   } catch {

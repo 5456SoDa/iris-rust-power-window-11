@@ -350,7 +350,15 @@ export function DisplaySelector({
                           {assigned ? wallpaperDisplayTitle(assigned.id) : "Desktop default"}
                         </p>
                         {assigned?.message ? (
-                          <p className="mt-1 text-xs text-destructive">{assigned.message}</p>
+                          <p
+                            className={`mt-1 text-xs ${
+                              assigned.state === "failed"
+                                ? "text-destructive"
+                                : "text-muted-foreground"
+                            }`}
+                          >
+                            {assigned.message}
+                          </p>
                         ) : null}
                       </div>
                     </div>

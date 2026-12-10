@@ -51,7 +51,7 @@ pub(crate) fn drive(slot: &mut WebSlot, audio: &AudioFftData, telemetry: &Teleme
 }
 
 /// Status text for a web wallpaper that plays behind the desktop icons.
-pub(crate) const NOTE_PLAYING: &str = "Playing behind the desktop icons.";
+pub(crate) const NOTE_PLAYING: &str = "Playing on the desktop, behind your icons.";
 /// Status text for a web wallpaper that is paused.
 pub(crate) const NOTE_PAUSED: &str = "Paused.";
 

@@ -303,10 +303,13 @@ mod platform {
             // The wallpaper sits behind the desktop, so WebView2 would treat it as
             // occluded and stop painting after a fullscreen app covers the screen.
             // These switches keep the page drawing while it is hidden.
+            // `--max-old-space-size` caps the JS heap a wallpaper page may build up,
+            // and `--disable-breakpad` skips the crash reporter that a desktop
+            // wallpaper never needs. Picture quality is unchanged.
             let browser_args = if software {
-                "--disable-gpu --disable-gpu-compositing --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --autoplay-policy=no-user-gesture-required --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling"
+                "--disable-gpu --disable-gpu-compositing --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --autoplay-policy=no-user-gesture-required --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --js-flags=--max-old-space-size=96 --disable-breakpad"
             } else {
-                "--autoplay-policy=no-user-gesture-required --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=CalculateNativeWinOcclusion"
+                "--autoplay-policy=no-user-gesture-required --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=CalculateNativeWinOcclusion --js-flags=--max-old-space-size=96 --disable-breakpad"
             };
             builder = builder.with_additional_browser_args(browser_args);
             let view = builder

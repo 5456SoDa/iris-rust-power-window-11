@@ -90,7 +90,13 @@ export function NowPlayingBar({
               ) : null}
             </div>
             {status?.message ? (
-              <p className="truncate text-xs text-destructive">{status.message}</p>
+              <p
+                className={`truncate text-xs ${
+                  isFailed ? "text-destructive" : "text-muted-foreground"
+                }`}
+              >
+                {status.message}
+              </p>
             ) : (
               <p className="hidden truncate tabular-nums text-xs text-muted-foreground sm:block">
                 Scale {settings.scale} · Rate {settings.rate}× ·{" "}

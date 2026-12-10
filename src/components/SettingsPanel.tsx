@@ -9,7 +9,9 @@ import {
   setAutostart,
 } from "../api";
 import {
+  ACCENT_PRESETS,
   defaultSettings,
+  isHexColour,
   type ManagerSettings,
   type ThemeMode,
 } from "../settings";
@@ -164,6 +166,52 @@ export function SettingsPanel({
             value={settings.theme}
             onChange={(theme) => patch({ theme })}
           />
+        </div>
+
+        <div className="mt-5 border-t border-border pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">Accent colour</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Applies to buttons, highlights and active items across the app.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {ACCENT_PRESETS.map((preset) => {
+                const active = settings.accentColor === preset.value;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    title={preset.label}
+                    aria-label={`${preset.label} accent`}
+                    aria-pressed={active}
+                    onClick={() => patch({ accentColor: preset.value })}
+                    className={`size-6 rounded-full border-2 transition-transform hover:scale-110 ${
+                      active ? "border-foreground" : "border-transparent"
+                    }`}
+                    style={{
+                      background:
+                        preset.value === "" ? "var(--iris-default-accent, #4c3fe0)" : preset.value,
+                    }}
+                  />
+                );
+              })}
+              <label
+                className="flex h-7 cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-1/70 px-2 text-xs text-muted-foreground hover:text-foreground"
+                title="Pick any colour"
+              >
+                <input
+                  type="color"
+                  aria-label="Custom accent colour"
+                  value={isHexColour(settings.accentColor) ? settings.accentColor : "#4c3fe0"}
+                  onChange={(event) => patch({ accentColor: event.currentTarget.value })}
+                  className="size-4 cursor-pointer border-0 bg-transparent p-0"
+                />
+                Custom
+              </label>
+            </div>
+          </div>
         </div>
 
         <div className="mt-5 border-t border-border pt-4">

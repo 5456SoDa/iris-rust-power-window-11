@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
 import {
   defaultLibraryPath,
@@ -83,6 +84,64 @@ function buildBreadcrumbs(path: string): { label: string; path: string }[] {
     crumbs.push({ label: part, path: acc });
   }
   return crumbs.slice(-4);
+}
+
+/**
+ * One still frame from a video file.
+ *
+ * WebView2 decodes only the metadata and the single seeked frame, then the
+ * element stays paused, so a card shows what the file contains without a
+ * decoder running in the background. A file that cannot be read falls back to
+ * the plain type icon.
+ */
+function VideoThumb({ path, name }: { path: string; name: string }) {
+  const [failed, setFailed] = useState(false);
+  const src = useMemo(() => {
+    try {
+      return convertFileSrc(path);
+    } catch {
+      return "";
+    }
+  }, [path]);
+
+  if (!src || failed) {
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-muted-foreground">
+        <IconKind kind="video" size={24} />
+        <span className="text-xs font-medium">Video</span>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <video
+        src={`${src}#t=0.5`}
+        aria-label={name}
+        muted
+        playsInline
+        preload="metadata"
+        onLoadedMetadata={(event) => {
+          const video = event.currentTarget;
+          const half = Number.isFinite(video.duration) ? video.duration / 2 : 0.5;
+          const target = Math.min(0.5, half);
+          if (target > 0) {
+            try {
+              video.currentTime = target;
+            } catch {
+              // The first frame is enough when seeking is refused.
+            }
+          }
+        }}
+        onError={() => setFailed(true)}
+        className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+      />
+      <span className="glass-chrome pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-white/20 px-1.5 py-0.5 text-xs font-medium text-foreground">
+        <IconPlay size={10} />
+        Video
+      </span>
+    </>
+  );
 }
 
 export function LibraryView({
@@ -754,6 +813,8 @@ export function LibraryView({
                       loading="lazy"
                       className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
                     />
+                  ) : entry.kind === "video" ? (
+                    <VideoThumb path={entry.path} name={entry.name} />
                   ) : (
                     <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-muted-foreground">
                       <IconKind kind={entry.kind} size={24} />

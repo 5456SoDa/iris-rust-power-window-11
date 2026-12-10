@@ -17,6 +17,7 @@ import { useDaemon } from "./hooks/useDaemon";
 import { useToasts } from "./hooks/useToasts";
 import { useWallpaper } from "./hooks/useWallpaper";
 import {
+  isHexColour,
   loadSettings,
   nextPlaylistIndex,
   rememberWallpaper,
@@ -82,6 +83,33 @@ function App() {
     saveSettings(settings);
   }, [settings]);
 
+
+  // The accent lives in CSS variables, so one override restyles every control.
+  useEffect(() => {
+    const root = document.documentElement;
+    const accent = settings.accentColor;
+    const derived = [
+      "--primary",
+      "--primary-hover",
+      "--primary-tint",
+      "--ring",
+      "--accent",
+      "--accent-foreground",
+    ];
+    if (!isHexColour(accent)) {
+      for (const name of derived) root.style.removeProperty(name);
+      return;
+    }
+    root.style.setProperty("--primary", accent);
+    root.style.setProperty("--primary-hover", `color-mix(in oklab, ${accent} 86%, white)`);
+    root.style.setProperty("--primary-tint", `color-mix(in oklab, ${accent} 14%, transparent)`);
+    root.style.setProperty("--ring", accent);
+    root.style.setProperty("--accent", `color-mix(in oklab, ${accent} 16%, transparent)`);
+    root.style.setProperty(
+      "--accent-foreground",
+      `color-mix(in oklab, ${accent} 45%, var(--foreground))`,
+    );
+  }, [settings.accentColor]);
 
   useEffect(() => {
     const root = document.documentElement;
