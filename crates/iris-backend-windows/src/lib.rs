@@ -22,6 +22,7 @@ mod pipe_security;
 
 #[cfg(windows)]
 pub use pipe::NamedPipeListener;
+#[cfg(windows)]
 pub use pipe_create::create_named_pipe_server;
 
 #[cfg(windows)]
