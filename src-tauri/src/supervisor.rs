@@ -34,9 +34,13 @@ async fn ensure_with<F, Fut>(client: &DaemonClient, spawn: F) -> Result<(), Supe
 where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<(), String>>,
+    Fut: Send,
 {
     let _guard = client.lock_supervisor().await;
-    if client.ping().await.is_ok() {
+    // A daemon left over from an older install can still answer the pipe
+    // after its exe is gone. That copy has no new fixes and blocks the
+    // fresh one, so replace it when its exe is not the daemon beside us.
+    if client.ping().await.is_ok() && !daemon_is_stale() {
         return Ok(());
     }
     let spawned = spawn().await;
@@ -112,6 +116,61 @@ fn sibling_daemon() -> Option<PathBuf> {
     } else {
         None
     }
+}
+
+/// True when the daemon that answers the pipe is not the exe beside this
+/// manager (it was started by an older install whose files are gone).
+fn daemon_is_stale() -> bool {
+    let Some(sibling) = sibling_daemon() else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        // No path back from a named-pipe client, and a stale daemon may be
+        // elevated so we cannot kill it. Trust the sibling check only:
+        // when the sibling exe exists and the pipe answers, decide by
+        // whether the autostart Run value points at that sibling. An old
+        // install path there means the answering daemon is the old one.
+        if let Some(saved) = saved_autostart_path() {
+            let saved_text = saved.display().to_string();
+            let sibling_text = sibling.display().to_string();
+            if !saved_text.eq_ignore_ascii_case(&sibling_text) {
+                return true;
+            }
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = sibling;
+        false
+    }
+}
+
+#[cfg(windows)]
+fn saved_autostart_path() -> Option<PathBuf> {
+    let output = std::process::Command::new("reg")
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            "IrisDaemon",
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        if let Some(after) = line.split_once("REG_SZ") {
+            let value = after.1.trim().trim_matches('"');
+            if !value.is_empty() {
+                return Some(PathBuf::from(value));
+            }
+        }
+    }
+    None
 }
 
 fn daemon_file_name() -> &'static str {

@@ -809,6 +809,60 @@ fn autostart_enabled() -> bool {
     reg(&["query", RUN_KEY, "/v", RUN_VALUE]).unwrap_or(false)
 }
 
+/// The Run value text, when present. Used to spot a stale path after an
+/// upgrade moves the install (for example 0.1.0 MSI in Program Files to
+/// 0.1.1 NSIS in LocalAppData). The daemon file there is gone.
+#[cfg(windows)]
+fn autostart_command() -> Option<String> {
+    let output = std::process::Command::new("reg")
+        .args(["query", RUN_KEY, "/v", RUN_VALUE])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        let mut parts = line.splitn(3, char::is_whitespace);
+        // Lines look like:    IrisDaemon    REG_SZ    "C:\\path\\iris-daemon.exe"
+        let _name = parts.next()?;
+        let kind = parts.next()?;
+        if !kind.eq_ignore_ascii_case("REG_SZ") {
+            continue;
+        }
+        let _ = parts.next();
+        // The value is everything after the REG_SZ token.
+        let after = line.splitn(2, "REG_SZ").nth(1)?;
+        let value = after.trim().trim_matches('"').to_owned();
+        if !value.is_empty() {
+            return Some(value);
+        }
+    }
+    None
+}
+
+/// Point sign-in start at the daemon next to this manager, when the saved
+/// entry points somewhere else or to a file that no longer exists.
+/// Runs on every launch. A user who turned sign-in start off keeps it off:
+/// no entry means no fix.
+#[cfg(windows)]
+pub(crate) fn ensure_autostart_current() {
+    let Some(current) = autostart_command() else {
+        return;
+    };
+    let Ok(expected) = daemon_beside_manager() else {
+        return;
+    };
+    let expected_text = expected.display().to_string();
+    if current.eq_ignore_ascii_case(&expected_text) && expected.is_file() {
+        return;
+    }
+    match autostart_write(true) {
+        Ok(()) => tracing::info!("sign-in start now points at {expected_text}"),
+        Err(err) => tracing::warn!("sign-in start fix: {err}"),
+    }
+}
+
 #[cfg(windows)]
 fn autostart_write(enabled: bool) -> Result<(), String> {
     if enabled {
@@ -879,6 +933,9 @@ pub(crate) fn ensure_autostart_once() {
 }
 
 /// Sign-in start is a Windows feature.
+#[cfg(not(windows))]
+pub(crate) fn ensure_autostart_current() {}
+
 #[cfg(not(windows))]
 pub(crate) fn ensure_autostart_once() {}
 

@@ -22,3 +22,24 @@
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro IrisUninstallCleanup
 !macroend
+
+; Stop a running iris-daemon before files are replaced.
+; An old daemon keeps its deleted exe locked and keeps answering the IPC
+; pipe, so the new manager thinks the engine is up and never starts the
+; new one. taskkill needs no admin for a daemon this user started; when
+; it was started elevated the kill fails here and the manager-side
+; check in supervisor.rs respawns beside itself instead.
+; Runs on every install, including an upgrade over the old version.
+!macro IrisStopDaemon
+  nsExec::ExecToLog 'taskkill.exe /F /IM iris-daemon.exe'
+  Pop $0
+  Sleep 500
+!macroend
+
+!macro NSIS_HOOK_PREINSTALL
+  !insertmacro IrisStopDaemon
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  !insertmacro IrisStopDaemon
+!macroend

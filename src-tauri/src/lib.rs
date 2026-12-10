@@ -49,6 +49,7 @@ pub fn run() {
         ])
         .setup(move |app| {
             commands::ensure_autostart_once();
+            commands::ensure_autostart_current();
             install_tray(app, client, quitting)?;
             Ok(())
         })
