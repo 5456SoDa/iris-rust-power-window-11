@@ -50,7 +50,8 @@ jobs:
             libswscale-dev \
             libssl-dev \
             libdbus-1-dev \
-            libxdo-dev
+            libxdo-dev \
+            ffmpeg
 
       - name: Point bindgen at libclang
         run: |
@@ -118,7 +119,8 @@ jobs:
             libswscale-dev \
             libssl-dev \
             libdbus-1-dev \
-            libxdo-dev
+            libxdo-dev \
+            ffmpeg
 
       - name: Point bindgen at libclang
         run: |
