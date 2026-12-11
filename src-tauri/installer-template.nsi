@@ -185,6 +185,9 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 ; 4. Custom page to ask user if he wants to reinstall/uninstall
 ;    only if a previous installation was detected
 Var ReinstallPageCheck
+; Lumora only: name of a previous install found under a different product name ("iris").
+; Empty means none. Set in the reinstall page and in the silent downgrade guard.
+Var LegacyProductName
 Page custom PageReinstall PageLeaveReinstall
 
 ; Find a previous WiX installation and set $R6 to its uninstall registry key, or to "" if none.
@@ -224,9 +227,20 @@ Function PageReinstall
     Goto compare_version
   ${EndIf}
 
-  ; Check if there is an existing installation, if not, abort the reinstall page
+  ; Check if there is an existing installation, if not, abort the reinstall page.
+  ; Lumora only: this build was renamed from "iris", so a machine that still has
+  ; the old Iris install has no Uninstall\${PRODUCTNAME} entry. Fall back to the
+  ; old name so the reinstall page can offer to run the old uninstaller.
+  StrCpy $LegacyProductName ""
   ReadRegStr $R0 SHCTX "${UNINSTKEY}" ""
   ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
+  ${If} "$R0$R1" == ""
+    ReadRegStr $R0 SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\iris" ""
+    ReadRegStr $R1 SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\iris" "UninstallString"
+    ${If} "$R0$R1" != ""
+      StrCpy $LegacyProductName "iris"
+    ${EndIf}
+  ${EndIf}
   ${IfThen} "$R0$R1" == "" ${|} Abort ${|}
 
   ; Compare this installar version with the existing installation
@@ -235,6 +249,8 @@ Function PageReinstall
   StrCpy $R4 "$(older)"
   ${If} $WixMode = 1
     ReadRegStr $R0 HKLM "$R6" "DisplayVersion"
+  ${ElseIf} $LegacyProductName != ""
+    ReadRegStr $R0 SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\$LegacyProductName" "DisplayVersion"
   ${Else}
     ReadRegStr $R0 SHCTX "${UNINSTKEY}" "DisplayVersion"
   ${EndIf}
@@ -249,6 +265,12 @@ Function PageReinstall
   StrCpy $R5 "$(chooseHowToInstall)"
   ${IfThen} $R5 == "" ${|} StrCpy $R5 "$(choowHowToInstall)" ${|}
 
+  ; Lumora only: a previous install under the old name "iris" is always treated
+  ; as an upgrade, so the first radio offers to run its uninstaller first.
+  ${If} $LegacyProductName != ""
+    StrCpy $R0 1
+  ${EndIf}
+
   ; Reinstalling the same version
   ${If} $R0 = 0
     StrCpy $R1 "$(alreadyInstalledLong)"
@@ -259,6 +281,10 @@ Function PageReinstall
   ${ElseIf} $R0 = 1
     StrCpy $R1 "$(olderOrUnknownVersionInstalled)"
     StrCpy $R2 "$(uninstallBeforeInstalling)"
+    ; Lumora only: name the old program when that is what would be removed.
+    ${If} $LegacyProductName != ""
+      StrCpy $R2 "$(uninstallBeforeInstalling) ($LegacyProductName)"
+    ${EndIf}
     StrCpy $R3 "$(dontUninstall)"
     !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$R5"
   ; Downgrading
@@ -369,11 +395,14 @@ Function PageLeaveReinstall
       ReadRegStr $R1 HKLM "$R6" "UninstallString"
       ExecWait '$R1' $0
     ${Else}
-      ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
-      ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
-      ${IfThen} $UpdateMode = 1 ${|} StrCpy $R1 "$R1 /UPDATE" ${|} ; append /UPDATE
-      ${IfThen} $PassiveMode = 1 ${|} StrCpy $R1 "$R1 /P" ${|} ; append /P
-      StrCpy $R1 "$R1 _?=$4" ; append uninstall directory
+      ; Lumora only: run the old uninstaller under its old product name.
+      ReadRegStr $4 SHCTX "${MANUKEY}\$LegacyProductName" ""
+      ReadRegStr $R1 SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\$LegacyProductName" "UninstallString"
+      ${IfThen} $UpdateMode = 1 ${|} StrCpy $R1 "$R1 /UPDATE" ${|}
+      ${IfThen} $PassiveMode = 1 ${|} StrCpy $R1 "$R1 /P" ${|}
+      ${If} $4 != ""
+        StrCpy $R1 "$R1 _?=$4"
+      ${EndIf}
       ExecWait '$R1' $0
     ${EndIf}
 
@@ -571,7 +600,13 @@ Function .onInit
     ${If} $R6 != ""
       ReadRegStr $R0 HKLM "$R6" "DisplayVersion"
     ${Else}
-      ReadRegStr $R0 SHCTX "${UNINSTKEY}" "DisplayVersion"
+      ; Lumora only: an old "iris" install is never a downgrade of Lumora.
+      ReadRegStr $R0 SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\iris" "DisplayVersion"
+      ${If} $R0 != ""
+        StrCpy $R0 "${VERSION}"
+      ${Else}
+        ReadRegStr $R0 SHCTX "${UNINSTKEY}" "DisplayVersion"
+      ${EndIf}
     ${EndIf}
     nsis_tauri_utils::SemverCompare "${VERSION}" $R0
     Pop $R0

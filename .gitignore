@@ -43,3 +43,5 @@ scripts/test-real-iris-to-lumora.ps1
 scripts/test-real-iris-to-lumora2.ps1
 scripts/test-direct-delete-restore.ps1
 scripts/test-iris-to-lumora-sim.ps1
+
+scripts/test-gui-reinstall-marker.ps1
