@@ -15,13 +15,17 @@
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "IrisDaemon"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "LumoraDaemon"
   StrCmp $LOCALAPPDATA "" iris_cleanup_done
-  ; Skip state removal when a Lumora install already exists: this runs
-  ; when the new installer uninstalls the old Iris first, and deleting
-  ; the shared state there loses the saved wallpaper.
+  ; Skip state removal when a Lumora install already exists somewhere else:
+  ; this runs when the new installer uninstalls the old Iris first.
+  ; When Lumora does not exist yet, still keep the saved wallpaper aside
+  ; in $TEMP so the new installer can put it back (see IrisBackupActive).
   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lumora" "DisplayName"
-  StrCmp $0 "" iris_cleanup_state
+  StrCmp $0 "" iris_cleanup_keep
   Goto iris_cleanup_done
-  iris_cleanup_state:
+  iris_cleanup_keep:
+  ${If} ${FileExists} "$LOCALAPPDATA\iris\state\active-wallpaper.json"
+    CopyFiles /SILENT "$LOCALAPPDATA\iris\state\active-wallpaper.json" "$TEMP\lumora-active-wallpaper-backup.json"
+  ${EndIf}
   RMDir /r "$LOCALAPPDATA\iris\state"
   RMDir /r "$LOCALAPPDATA\iris\video-wallpaper"
   iris_cleanup_done:
@@ -49,9 +53,49 @@
   !insertmacro IrisStopDaemon
 !macroend
 
+; Backup the saved wallpaper before the install section runs.
+; The reinstall page may run the OLD uninstaller first (it deletes
+; %LOCALAPPDATA%\iris\state when it is not an /UPDATE run). Copying
+; active-wallpaper.json aside already in .onInit keeps it safe no
+; matter what the old uninstaller does. The copy lives in $TEMP under
+; a fixed name; POSTINSTALL restores it and removes the copy.
+!macro IrisBackupActive
+  StrCmp $LOCALAPPDATA "" lumora_backup_done
+  StrCpy $0 "$TEMP\lumora-active-wallpaper-backup.json"
+  ${If} ${FileExists} "$LOCALAPPDATA\iris\state\active-wallpaper.json"
+    CopyFiles /SILENT "$LOCALAPPDATA\iris\state\active-wallpaper.json" $0
+  ${EndIf}
+  lumora_backup_done:
+!macroend
+
+; Put the saved wallpaper back when this install removed it (first
+; move from Iris to Lumora) or when it is missing for any other
+; reason. Never overwrites an existing file, so a plain Lumora
+; upgrade, which keeps its state, is untouched.
+; Also removes any backup copy in $TEMP.
+!macro IrisRestoreActive
+  Delete "$TEMP\lumora-active-wallpaper-moved.json"
+  ${If} ${FileExists} "$TEMP\lumora-active-wallpaper-backup.json"
+    ${If} ${FileExists} "$LOCALAPPDATA\iris\state\active-wallpaper.json"
+      Delete "$TEMP\lumora-active-wallpaper-backup.json"
+    ${Else}
+      CreateDirectory "$LOCALAPPDATA\iris\state"
+      CopyFiles /SILENT "$TEMP\lumora-active-wallpaper-backup.json" "$LOCALAPPDATA\iris\state\active-wallpaper.json"
+      ${If} ${FileExists} "$LOCALAPPDATA\iris\state\active-wallpaper.json"
+        DetailPrint "Restored the saved wallpaper kept during install."
+      ${EndIf}
+      Delete "$TEMP\lumora-active-wallpaper-backup.json"
+    ${EndIf}
+  ${EndIf}
+  ${If} ${FileExists} "$TEMP\lumora-active-wallpaper-moved.json"
+    Delete "$TEMP\lumora-active-wallpaper-moved.json"
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   !insertmacro IrisStopDaemon
   !insertmacro IrisFixAutostart
+  !insertmacro IrisRestoreActive
 !macroend
 
 ; Point sign-in start at the daemon in this install folder when the user
