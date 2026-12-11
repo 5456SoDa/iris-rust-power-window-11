@@ -39,3 +39,5 @@ scripts/check-all-displays-label.ps1
 scripts/test-iris-to-lumora.ps1
 scripts/test-iris-to-lumora-olduninstall.ps1
 scripts/finish-test2.ps1
+scripts/test-real-iris-to-lumora.ps1
+scripts/test-iris-to-lumora-sim.ps1

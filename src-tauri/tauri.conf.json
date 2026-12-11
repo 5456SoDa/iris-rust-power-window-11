@@ -39,7 +39,8 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "installerHooks": "installer_hooks.nsh"
+        "installerHooks": "installer_hooks.nsh",
+        "template": "installer-template.nsi"
       }
     },
     "externalBin": ["binaries/iris-daemon"],

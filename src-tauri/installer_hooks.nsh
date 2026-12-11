@@ -68,6 +68,11 @@
   lumora_backup_done:
 !macroend
 
+; called from .onInit and PageLeaveReinstall in installer-template.nsi
+!macro LUMORA_PRE_REINSTALL_BACKUP
+  !insertmacro IrisBackupActive
+!macroend
+
 ; Put the saved wallpaper back when this install removed it (first
 ; move from Iris to Lumora) or when it is missing for any other
 ; reason. Never overwrites an existing file, so a plain Lumora
