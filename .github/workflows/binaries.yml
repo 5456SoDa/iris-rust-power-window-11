@@ -147,7 +147,7 @@ jobs:
           name: iris-linux-x86_64
           if-no-files-found: error
           path: |
-            target/release/iris
+            target/release/lumora
             target/release/iris-daemon
             target/release/bundle/deb/*.deb
 
@@ -182,7 +182,7 @@ jobs:
           name: iris-windows-x86_64
           if-no-files-found: error
           path: |
-            target/release/iris.exe
+            target/release/lumora.exe
             target/release/iris-daemon.exe
             target/release/bundle/nsis/*.exe
 

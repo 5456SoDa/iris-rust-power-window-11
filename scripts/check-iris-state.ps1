@@ -9,6 +9,7 @@
     3. First-run marker file
     4. Saved active wallpaper (active-wallpaper.json) and its source file
     5. State folders that should survive an upgrade
+    6. LICENSE/APACHE-2.0 bundled in the install folder and $1 label bug in installed JS
 
   The script only reads. The single exception is -SaveBaseline, which writes
   the report JSON to the path you give. Use that before an install/upgrade,
@@ -178,6 +179,43 @@ if ($daemon) {
     Add-Check "daemon-running" "PASS" "pid $($daemon.Id -join ',')"
 } else {
     Add-Check "daemon-running" "WARN" "iris-daemon is not running right now"
+}
+
+# --- 7. Bundled license files ----------------------------------------------
+$rootPath = Split-Path -Parent $PSScriptRoot
+foreach ($loc in $installLocations) {
+    foreach ($licName in @("LICENSE", "NOTICE")) {
+        $bundled = Join-Path $loc "_up_\$licName"
+        $srcPath = Join-Path $rootPath $licName
+        if (-not (Test-Path $bundled)) {
+            Add-Check "license-file:$licName" "FAIL" "missing at $bundled"
+        } elseif ((Test-Path $srcPath) -and ((Get-FileHash $bundled -Algorithm MD5).Hash -ne (Get-FileHash $srcPath -Algorithm MD5).Hash)) {
+            Add-Check "license-file:$licName" "FAIL" "installed copy differs from repo copy: $bundled"
+        } else {
+            Add-Check "license-file:$licName" "PASS" $bundled
+        }
+    }
+}
+
+# --- 8. $1 label bug in installed JS ----------------------------------------
+# The frontend JS is embedded in lumora.exe (Tauri), so search there.
+$mainExe = Join-Path $installLocations[0] "lumora.exe"
+if (Test-Path $mainExe) {
+    # Search raw bytes: Select-String also matches UTF-16 text in the PE
+    # headers, which gives false hits. The embedded JS is plain ASCII here.
+    $bytes = [System.IO.File]::ReadAllBytes($mainExe)
+    $needle = [System.Text.Encoding]::ASCII.GetBytes('$1{')
+    $found = $false
+    for ($i = 0; $i -le $bytes.Length - $needle.Length; $i++) {
+        if ($bytes[$i] -eq $needle[0] -and $bytes[$i+1] -eq $needle[1] -and $bytes[$i+2] -eq $needle[2]) { $found = $true; break }
+    }
+    if ($found) {
+        Add-Check "label-dollar1" "FAIL" "found `$1{ in lumora.exe"
+    } else {
+        Add-Check "label-dollar1" "PASS" "no `$1{ in lumora.exe"
+    }
+} else {
+    Add-Check "label-dollar1" "WARN" "lumora.exe not found under $($installLocations[0])"
 }
 
 # --- Summary ------------------------------------------------------------------
