@@ -15,6 +15,13 @@
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "IrisDaemon"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "LumoraDaemon"
   StrCmp $LOCALAPPDATA "" iris_cleanup_done
+  ; Skip state removal when a Lumora install already exists: this runs
+  ; when the new installer uninstalls the old Iris first, and deleting
+  ; the shared state there loses the saved wallpaper.
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lumora" "DisplayName"
+  StrCmp $0 "" iris_cleanup_state
+  Goto iris_cleanup_done
+  iris_cleanup_state:
   RMDir /r "$LOCALAPPDATA\iris\state"
   RMDir /r "$LOCALAPPDATA\iris\video-wallpaper"
   iris_cleanup_done:
