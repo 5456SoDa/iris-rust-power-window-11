@@ -211,7 +211,7 @@ export function Sidebar({
                               : "justify-between px-3 py-2"
                           } ${
                             active
-                              ? "bg-primary-tint font-semibold text-primary"
+                              ? "bg-primary-tint font-semibold text-primary-ink"
                               : "font-medium text-sidebar-foreground/80 hover:bg-surface-2 hover:text-foreground"
                           }`}
                         >

@@ -19,6 +19,9 @@ import { useWallpaper } from "./hooks/useWallpaper";
 import {
   isHexColour,
   loadSettings,
+  mixColour,
+  onAccent,
+  readableAccent,
   nextPlaylistIndex,
   rememberWallpaper,
   saveSettings,
@@ -83,34 +86,6 @@ function App() {
     saveSettings(settings);
   }, [settings]);
 
-
-  // The accent lives in CSS variables, so one override restyles every control.
-  useEffect(() => {
-    const root = document.documentElement;
-    const accent = settings.accentColor;
-    const derived = [
-      "--primary",
-      "--primary-hover",
-      "--primary-tint",
-      "--ring",
-      "--accent",
-      "--accent-foreground",
-    ];
-    if (!isHexColour(accent)) {
-      for (const name of derived) root.style.removeProperty(name);
-      return;
-    }
-    root.style.setProperty("--primary", accent);
-    root.style.setProperty("--primary-hover", `color-mix(in oklab, ${accent} 86%, white)`);
-    root.style.setProperty("--primary-tint", `color-mix(in oklab, ${accent} 14%, transparent)`);
-    root.style.setProperty("--ring", accent);
-    root.style.setProperty("--accent", `color-mix(in oklab, ${accent} 16%, transparent)`);
-    root.style.setProperty(
-      "--accent-foreground",
-      `color-mix(in oklab, ${accent} 45%, var(--foreground))`,
-    );
-  }, [settings.accentColor]);
-
   useEffect(() => {
     const root = document.documentElement;
     if (settings.theme === "dark") {
@@ -127,6 +102,54 @@ function App() {
     query.addEventListener("change", apply);
     return () => query.removeEventListener("change", apply);
   }, [settings.theme]);
+
+  // The accent lives in CSS variables, so one override restyles every control.
+  // Labels use `--primary-ink`: the accent moved until it reads on the current
+  // theme, so a dark pick cannot make text hard to read.
+  useEffect(() => {
+    const root = document.documentElement;
+    const accent = settings.accentColor;
+    const derived = [
+      "--primary",
+      "--primary-hover",
+      "--primary-tint",
+      "--primary-ink",
+      "--primary-foreground",
+      "--ring",
+      "--accent",
+      "--accent-foreground",
+    ];
+
+    const apply = () => {
+      if (!isHexColour(accent)) {
+        for (const name of derived) root.style.removeProperty(name);
+        return;
+      }
+      const dark = root.classList.contains("dark");
+      const surface = dark ? "#181b21" : "#f7f8fb";
+      const ink = readableAccent(accent, surface);
+      root.style.setProperty("--primary", accent);
+      root.style.setProperty(
+        "--primary-hover",
+        mixColour(accent, dark ? "#ffffff" : "#000000", 0.15),
+      );
+      root.style.setProperty(
+        "--primary-tint",
+        `color-mix(in oklab, ${accent} ${dark ? 18 : 14}%, transparent)`,
+      );
+      root.style.setProperty("--primary-ink", ink);
+      root.style.setProperty("--primary-foreground", onAccent(accent));
+      root.style.setProperty("--ring", ink);
+      root.style.setProperty("--accent", `color-mix(in oklab, ${accent} 16%, transparent)`);
+      root.style.setProperty("--accent-foreground", ink);
+    };
+
+    apply();
+    if (settings.theme !== "system") return;
+    const query = window.matchMedia("(prefers-color-scheme: dark)");
+    query.addEventListener("change", apply);
+    return () => query.removeEventListener("change", apply);
+  }, [settings.accentColor, settings.theme]);
 
   const updateSettings = useCallback((partial: Partial<ManagerSettings>) => {
     setSettings((current) => ({ ...current, ...partial }));

@@ -42,6 +42,8 @@
   --primary-hover: oklch(43% 0.19 273);
   --primary-tint: oklch(48% 0.19 273 / 0.11);
   --primary-foreground: oklch(99% 0.002 255);
+  /* Accent for text: the runtime raises it until it reads on the theme. */
+  --primary-ink: var(--primary);
 
   --secondary: oklch(93.8% 0.008 255);
   --secondary-foreground: oklch(22% 0.016 255);
@@ -156,6 +158,7 @@
   --color-primary-hover: var(--primary-hover);
   --color-primary-tint: var(--primary-tint);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-ink: var(--primary-ink);
 
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);

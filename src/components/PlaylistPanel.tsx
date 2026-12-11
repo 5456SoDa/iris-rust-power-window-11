@@ -150,7 +150,7 @@ export function PlaylistPanel({
                     }
                     className={`h-8 rounded-[var(--radius-sm)] border px-2.5 tabular-nums text-xs font-medium transition-colors ${
                       active
-                        ? "border-primary bg-primary-tint text-primary"
+                        ? "border-primary bg-primary-tint text-primary-ink"
                         : "border-border bg-surface-1/70 text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -342,7 +342,7 @@ export function PlaylistPanel({
                     type="button"
                     disabled={pending}
                     onClick={() => onPlay(item)}
-                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[var(--radius-sm)] py-0.5 text-left transition-colors hover:text-primary disabled:opacity-50"
+                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[var(--radius-sm)] py-0.5 text-left transition-colors hover:text-primary-ink disabled:opacity-50"
                   >
                     <div className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-surface-2/80 text-muted-foreground">
                       <IconKind kind={item.kind} size={15} />

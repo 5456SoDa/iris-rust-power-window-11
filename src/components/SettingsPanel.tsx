@@ -393,7 +393,7 @@ export function SettingsPanel({
                   onClick={() => patch({ fpsCap: preset.value })}
                   className={`h-8 rounded-[var(--radius-sm)] border px-2.5 tabular-nums text-xs font-medium transition-colors ${
                     settings.fpsCap === preset.value
-                      ? "border-primary bg-primary-tint text-primary"
+                      ? "border-primary bg-primary-tint text-primary-ink"
                       : "border-border bg-surface-1/70 text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -423,7 +423,7 @@ export function SettingsPanel({
                   onClick={() => patch({ batteryFps: preset.value })}
                   className={`h-8 rounded-[var(--radius-sm)] border px-2.5 tabular-nums text-xs font-medium transition-colors ${
                     settings.batteryFps === preset.value
-                      ? "border-primary bg-primary-tint text-primary"
+                      ? "border-primary bg-primary-tint text-primary-ink"
                       : "border-border bg-surface-1/70 text-muted-foreground hover:text-foreground"
                   }`}
                 >

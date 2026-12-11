@@ -51,6 +51,71 @@ export function isHexColour(value: string): boolean {
   return /^#[0-9a-f]{6}$/i.test(value);
 }
 
+function hexParts(hex: string): [number, number, number] | null {
+  if (!isHexColour(hex)) return null;
+  return [
+    parseInt(hex.slice(1, 3), 16),
+    parseInt(hex.slice(3, 5), 16),
+    parseInt(hex.slice(5, 7), 16),
+  ];
+}
+
+function toHex(parts: number[]): string {
+  const body = parts
+    .map((value) => Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, "0"))
+    .join("");
+  return `#${body}`;
+}
+
+function channelLuminance(value: number): number {
+  const channel = value / 255;
+  return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+}
+
+export function relativeLuminance(hex: string): number {
+  const parts = hexParts(hex);
+  if (!parts) return 0;
+  const [r, g, b] = parts;
+  return 0.2126 * channelLuminance(r) + 0.7152 * channelLuminance(g) + 0.0722 * channelLuminance(b);
+}
+
+export function contrastRatio(a: string, b: string): number {
+  const first = relativeLuminance(a);
+  const second = relativeLuminance(b);
+  const high = Math.max(first, second);
+  const low = Math.min(first, second);
+  return (high + 0.05) / (low + 0.05);
+}
+
+export function mixColour(from: string, to: string, weight: number): string {
+  const a = hexParts(from);
+  const b = hexParts(to);
+  if (!a || !b) return from;
+  return toHex(a.map((channel, index) => channel + (b[index]! - channel) * weight));
+}
+
+/**
+ * The same accent, moved towards black or white until it reads as text on
+ * `background`. A dark pick such as Slate or Forest stays readable this way.
+ */
+export function readableAccent(accent: string, background: string, minimum = 4.5): string {
+  if (!hexParts(accent)) return accent;
+  if (contrastRatio(accent, background) >= minimum) return accent;
+  const towards = relativeLuminance(background) > 0.5 ? "#000000" : "#ffffff";
+  for (let step = 1; step <= 20; step += 1) {
+    const candidate = mixColour(accent, towards, step / 20);
+    if (contrastRatio(candidate, background) >= minimum) return candidate;
+  }
+  return towards;
+}
+
+/** White or near-black, whichever reads better on a solid accent fill. */
+export function onAccent(accent: string): string {
+  return contrastRatio("#ffffff", accent) >= contrastRatio("#0b0d12", accent)
+    ? "#ffffff"
+    : "#0b0d12";
+}
+
 const KEY = "iris.settings.v1";
 
 export const defaultSettings: ManagerSettings = {

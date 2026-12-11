@@ -45,7 +45,7 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
       >
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <IconKeyboard size={18} className="text-primary" />
+            <IconKeyboard size={18} className="text-primary-ink" />
             <h2 id="shortcuts-title" className="text-base font-semibold text-foreground">
               Keyboard shortcuts
             </h2>

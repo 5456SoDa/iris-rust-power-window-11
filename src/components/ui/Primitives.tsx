@@ -48,7 +48,7 @@ export type BadgeTone = "neutral" | "accent" | "success" | "warning" | "danger";
 
 const badgeClasses: Record<BadgeTone, string> = {
   neutral: "bg-muted text-muted-foreground border-border",
-  accent: "bg-primary-tint text-primary border-primary/25",
+  accent: "bg-primary-tint text-primary-ink border-primary/25",
   success: "bg-success-tint text-success border-success/25",
   warning: "bg-warning-tint text-warning border-warning/30",
   danger: "bg-destructive-tint text-destructive border-destructive/30",

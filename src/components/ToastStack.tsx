@@ -23,7 +23,7 @@ function toneIcon(tone: ToastItem["tone"]) {
   if (tone === "warning") {
     return <IconAlert size={16} className="mt-0.5 shrink-0 text-warning" />;
   }
-  return <IconCheckCircle size={16} className="mt-0.5 shrink-0 text-primary" />;
+  return <IconCheckCircle size={16} className="mt-0.5 shrink-0 text-primary-ink" />;
 }
 
 export function ToastStack({ toasts, onDismiss }: ToastStackProps) {

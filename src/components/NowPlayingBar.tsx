@@ -83,7 +83,7 @@ export function NowPlayingBar({
                 <button
                   type="button"
                   onClick={onResetAllScope}
-                  className="text-xs font-medium text-primary hover:underline"
+                  className="text-xs font-medium text-primary-ink hover:underline"
                 >
                   Switch to All
                 </button>

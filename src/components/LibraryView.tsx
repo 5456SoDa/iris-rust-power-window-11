@@ -136,7 +136,8 @@ function VideoThumb({ path, name }: { path: string; name: string }) {
         onError={() => setFailed(true)}
         className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
       />
-      <span className="glass-chrome pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-white/20 px-1.5 py-0.5 text-xs font-medium text-foreground">
+      {/* A dark chip keeps the label readable on any frame, bright or dark. */}
+      <span className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-white/25 bg-black/65 px-1.5 py-0.5 text-xs font-medium text-white shadow-sm">
         <IconPlay size={10} />
         Video
       </span>
@@ -543,7 +544,7 @@ export function LibraryView({
                 setPathInput(folder);
                 setEditingPath(true);
               }}
-              className="shrink-0 rounded px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary-tint"
+              className="shrink-0 rounded px-2 py-0.5 text-xs font-medium text-primary-ink hover:bg-primary-tint"
             >
               Edit
             </button>
@@ -603,7 +604,7 @@ export function LibraryView({
                   onClick={() => setFilter(tab.value)}
                   className={`inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 text-xs font-medium transition-colors ${
                     active
-                      ? "bg-primary-tint text-primary"
+                      ? "bg-primary-tint text-primary-ink"
                       : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
                   }`}
                 >
@@ -847,7 +848,7 @@ export function LibraryView({
                     <button
                       type="button"
                       onClick={() => void selectEntry(entry)}
-                      className="block w-full truncate text-left text-sm font-medium text-foreground hover:text-primary"
+                      className="block w-full truncate text-left text-sm font-medium text-foreground hover:text-primary-ink"
                       title={entry.path}
                     >
                       {wallpaperDisplayTitle(entry.name)}
@@ -924,7 +925,7 @@ export function LibraryView({
                           }
                           void selectEntry(entry);
                         }}
-                        className="flex items-center gap-2.5 text-left font-medium text-foreground hover:text-primary"
+                        className="flex items-center gap-2.5 text-left font-medium text-foreground hover:text-primary-ink"
                       >
                         <IconKind kind={entry.kind} size={16} />
                         <span className="max-w-[320px] truncate">{entry.name}</span>

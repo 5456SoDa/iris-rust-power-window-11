@@ -272,7 +272,7 @@ export function DisplaySelector({
                         {monitor.connector}
                       </span>
                       {monitor.primary ? (
-                        <span className="rounded bg-primary-tint px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                        <span className="rounded bg-primary-tint px-1.5 py-0.5 text-[10px] font-medium text-primary-ink">
                           Primary
                         </span>
                       ) : null}
@@ -311,7 +311,7 @@ export function DisplaySelector({
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-semibold text-primary">
+                            <span className="font-mono text-xs font-semibold text-primary-ink">
                               {monitor.connector}
                             </span>
                             {monitor.primary ? <Badge tone="accent">Primary</Badge> : null}

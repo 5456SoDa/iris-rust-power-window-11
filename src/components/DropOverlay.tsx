@@ -45,7 +45,7 @@ export function DropOverlay({ onDropPaths }: DropOverlayProps) {
       className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 p-6 backdrop-blur-md"
     >
       <div className="glass-overlay flex max-w-md flex-col items-center rounded-[var(--radius-lg)] border-2 border-dashed border-primary px-10 py-10 text-center">
-        <div className="flex size-12 items-center justify-center rounded-[var(--radius-md)] bg-primary-tint text-primary">
+        <div className="flex size-12 items-center justify-center rounded-[var(--radius-md)] bg-primary-tint text-primary-ink">
           <IconUpload size={22} />
         </div>
         <h2 className="mt-4 text-base font-semibold text-foreground">
