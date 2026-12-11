@@ -88,6 +88,17 @@
 - [ ] ดูปุ่ม All displays ต้องไม่มี `$1` นำหน้า
 - [ ] เมนู tray และชื่อสี accent ยังเป็นอังกฤษ (ข้อจำกัดที่รับไว้ ไม่ต้องแก้ตอนนี้)
 
+## 9. อัปเกรด 0.1.2 -> 0.1.3
+
+- [ ] ตั้ง wallpaper ไว้ 1 ไฟล์ แล้วจด md5 ของ
+  `%LOCALAPPDATA%\iris\state\active-wallpaper.json`
+- [ ] ติดตั้ง `Lumora_0.1.3_x64-setup.exe` ทับของเดิม ไม่ต้องถอนก่อน
+- [ ] md5 ของ state เท่าเดิม และ wallpaper กลับมาหลังติดตั้ง
+- [ ] Settings ล่างสุดแสดง `Lumora version v0.1.3` และ `เวอร์ชัน Lumora v0.1.3`
+- [ ] ปุ่ม `ใช้กับ` แสดง `ทุกจอ` ไม่ใช่ `All displays`
+- [ ] หมวด GNOME Shell ไม่ปรากฏบน Windows
+- [ ] นำเข้าไฟล์จาก URL แล้วไฟล์ไปอยู่ที่ `Pictures\Lumora\Imports`
+
 ## วิธีตรวจซ้ำแบบอ่านอย่างเดียว
 
 ```powershell

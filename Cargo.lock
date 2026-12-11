@@ -2243,7 +2243,7 @@ checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
 
 [[package]]
 name = "iris-backend-wayland"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "calloop",
  "raw-window-handle",
@@ -2256,7 +2256,7 @@ dependencies = [
 
 [[package]]
 name = "iris-backend-windows"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "raw-window-handle",
  "thiserror 2.0.21",
@@ -2267,7 +2267,7 @@ dependencies = [
 
 [[package]]
 name = "iris-core"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "iris-backend-windows",
  "serde",
@@ -2280,7 +2280,7 @@ dependencies = [
 
 [[package]]
 name = "iris-daemon"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "calloop",
  "image",
@@ -2302,7 +2302,7 @@ dependencies = [
 
 [[package]]
 name = "iris-pkg"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "lz4_flex",
  "serde",
@@ -2312,7 +2312,7 @@ dependencies = [
 
 [[package]]
 name = "iris-render"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "iris-pkg",
  "pollster",
@@ -2324,7 +2324,7 @@ dependencies = [
 
 [[package]]
 name = "iris-scene"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "arc-swap",
  "bytemuck",
@@ -2342,7 +2342,7 @@ dependencies = [
 
 [[package]]
 name = "iris-telemetry"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "arc-swap",
  "serde",
@@ -2355,7 +2355,7 @@ dependencies = [
 
 [[package]]
 name = "iris-video"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "cpal",
  "ffmpeg-next",
@@ -2367,7 +2367,7 @@ dependencies = [
 
 [[package]]
 name = "iris-web"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "cairo-rs",
  "gtk",
@@ -2724,7 +2724,7 @@ checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 
 [[package]]
 name = "lumora"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "image",
  "iris-core",

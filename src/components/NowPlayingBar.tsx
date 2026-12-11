@@ -71,7 +71,7 @@ export function NowPlayingBar({
               <p className="truncate text-sm font-medium text-foreground" title={status?.id}>
                 {activeTitle}
               </p>
-              <span className="hidden text-xs text-muted-foreground sm:inline">{t(settings.language, "now.on")} {targetLabel(scope)} </span>
+              <span className="hidden text-xs text-muted-foreground sm:inline">{t(settings.language, "now.on")} {targetLabel(scope, settings.language)} </span>
               {scope.kind !== "all" ? (
                 <button
                   type="button"

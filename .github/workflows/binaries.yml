@@ -224,6 +224,15 @@ jobs:
           path: dist-binaries
           merge-multiple: false
 
+      - name: Write SHA256SUMS.txt
+        run: |
+          cd dist-binaries
+          find . -type f ! -name SHA256SUMS.txt -print0 \
+            | sort -z \
+            | xargs -0 sha256sum \
+            | sed -E 's|  \./|  |' > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
       - name: Attach binaries to the tag
         uses: softprops/action-gh-release@v2
         with:

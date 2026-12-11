@@ -540,7 +540,9 @@ export function SettingsPanel({
         </div>
       </section>
 
-      {/* GNOME Shell Wayland Extension Integration */}
+      {/* GNOME Shell Wayland Extension Integration. Linux + GNOME only: the
+          section is hidden everywhere else, including Windows. */}
+      {extStatus?.gnome ? (
       <section className="glass-panel space-y-4 rounded-[var(--radius-lg)] border p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -638,6 +640,7 @@ export function SettingsPanel({
           </Button>
         </div>
       </section>
+      ) : null}
 
       {autostart !== null ? (
         <section className="glass-panel space-y-4 rounded-[var(--radius-lg)] border p-6">

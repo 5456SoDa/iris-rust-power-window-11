@@ -3,6 +3,10 @@
 //! Only `http` and `https` are accepted. The response must be a known media
 //! type, and the body is capped at 512 MiB. HTML pages are rejected so a
 //! website link has to be the file itself, not a gallery page.
+//!
+//! The host must resolve to a public address. Redirects are followed by this
+//! module, not by the HTTP client, so every hop is checked before it is
+//! requested. That blocks a public link that redirects to the local network.
 
 use std::fs::{self, File};
 use std::io::Write;
@@ -12,6 +16,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 const MAX_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_REDIRECTS: usize = 5;
 
 /// A file saved from a remote URL.
 #[derive(Debug, Clone, Serialize)]
@@ -24,26 +29,15 @@ pub struct ImportedMedia {
     pub bytes: u64,
 }
 
-/// Fetch `url` and store it under `Wallpaper/Imports` or `Pictures/Iris`.
+/// Fetch `url` and store it under `Pictures/Lumora/Imports`.
 #[tauri::command]
 pub async fn import_media_url(url: String) -> Result<ImportedMedia, String> {
     let start = validate_url(&url)?;
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::limited(5))
-        .timeout(Duration::from_secs(180))
-        .user_agent("Iris/0.1")
-        .build()
-        .map_err(|err| format!("download: {err}"))?;
-    let response = client
-        .get(start)
-        .send()
-        .await
-        .map_err(|err| format!("download: {err}"))?;
+    let response = fetch(start).await?;
     if !response.status().is_success() {
         return Err(format!("download: HTTP {}", response.status()));
     }
     let final_url = response.url().clone();
-    validate_url(final_url.as_str())?;
     if let Some(length) = response.content_length() {
         if length > MAX_BYTES {
             return Err("download: file is larger than 512 MiB".to_owned());
@@ -132,6 +126,91 @@ pub async fn import_media_url(url: String) -> Result<ImportedMedia, String> {
     })
 }
 
+/// Follow up to five redirects, checking the link and the address that the
+/// host resolves to before each request.
+async fn fetch(start: reqwest::Url) -> Result<reqwest::Response, String> {
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(180))
+        .user_agent(concat!("Lumora/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|err| format!("download: {err}"))?;
+    let mut url = start;
+    for hop in 0..=MAX_REDIRECTS {
+        ensure_public_host(&url).await?;
+        let response = client
+            .get(url.clone())
+            .send()
+            .await
+            .map_err(|err| format!("download: {err}"))?;
+        if !response.status().is_redirection() {
+            return Ok(response);
+        }
+        if hop == MAX_REDIRECTS {
+            break;
+        }
+        let location = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .ok_or_else(|| "download: the redirect has no location".to_owned())?;
+        let next = url
+            .join(location)
+            .map_err(|err| format!("download: redirect: {err}"))?;
+        url = validate_url(next.as_str())?;
+    }
+    Err("download: too many redirects".to_owned())
+}
+
+/// True for addresses that no download may reach: loopback, private,
+/// link-local, multicast, unspecified, and the IPv6 unique-local range.
+fn is_disallowed_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+        }
+        std::net::IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+        }
+    }
+}
+
+/// Reject the request when the host name resolves to a private address.
+/// A name such as `localhost.example.com` or a rebinding name fails here.
+async fn ensure_public_host(url: &reqwest::Url) -> Result<(), String> {
+    let host = url
+        .host_str()
+        .ok_or_else(|| "url: the link has no host".to_owned())?;
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        // validate_url already rejected a private literal.
+        return Ok(());
+    }
+    let port = url.port_or_known_default().unwrap_or(443);
+    let addresses = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(|err| format!("url: cannot resolve {host}: {err}"))?;
+    let mut seen = false;
+    for address in addresses {
+        seen = true;
+        if is_disallowed_ip(address.ip()) {
+            return Err("url: the host resolves to a local or private address".to_owned());
+        }
+    }
+    if seen {
+        Ok(())
+    } else {
+        Err(format!("url: {host} did not resolve"))
+    }
+}
+
 fn validate_url(raw: &str) -> Result<reqwest::Url, String> {
     let url = reqwest::Url::parse(raw.trim()).map_err(|err| format!("url: {err}"))?;
     if url.scheme() != "http" && url.scheme() != "https" {
@@ -152,23 +231,7 @@ fn validate_url(raw: &str) -> Result<reqwest::Url, String> {
         return Err("url: local addresses are rejected".to_owned());
     }
     if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
-        let disallowed = match ip {
-            std::net::IpAddr::V4(v4) => {
-                v4.is_loopback()
-                    || v4.is_private()
-                    || v4.is_link_local()
-                    || v4.is_unspecified()
-                    || v4.is_multicast()
-            }
-            std::net::IpAddr::V6(v6) => {
-                v6.is_loopback()
-                    || v6.is_unspecified()
-                    || v6.is_multicast()
-                    || (v6.segments()[0] & 0xffc0) == 0xfe80
-                    || (v6.segments()[0] & 0xfe00) == 0xfc00
-            }
-        };
-        if disallowed {
+        if is_disallowed_ip(ip) {
             return Err("url: local or private addresses are rejected".to_owned());
         }
     }
@@ -268,9 +331,7 @@ fn import_dir() -> Result<PathBuf, String> {
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| "download: HOME is not set".to_owned())?;
-    let wallpaper = home.join("Wallpaper");
-    if wallpaper.is_dir() {
-        return Ok(wallpaper.join("Imports"));
-    }
-    Ok(home.join("Pictures").join("Iris"))
+    // One fixed folder on every platform, so the path in the UI is the path
+    // the file lands in.
+    Ok(home.join("Pictures").join("Lumora").join("Imports"))
 }

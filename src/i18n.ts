@@ -265,7 +265,7 @@ const en = {
   "disp.scaleSuffix": "{scale}x scale",
   "imp.title": "Download direct media URL",
   "imp.hint": "Downloads direct .mp4, .webm, .mov, .mkv, .png, .jpg, .gif, or .bmp files into",
-  "imp.folder": "Wallpaper/Imports",
+  "imp.folder": "Pictures/Lumora/Imports",
   "imp.label": "Direct HTTPS file address",
   "imp.placeholder": "https://example.com/loop.mp4",
   "imp.downloading": "Downloading...",
@@ -274,9 +274,9 @@ const en = {
   "imp.saved": "Saved to local library",
   "imp.applyNow": "Apply now",
   "imp.requirements": "Download requirements",
-  "imp.req1": "Only HTTPS direct file URLs up to 512 MB are allowed; redirects are checked per hop.",
+  "imp.req1": "Only HTTPS direct file URLs up to 512 MB are allowed; every redirect hop is checked.",
   "imp.req2": "HTML web pages or gallery pages cannot be scraped automatically; paste the direct file URL.",
-  "imp.req3": "Loopback, link-local, private-network hosts, and URLs with embedded credentials are blocked.",
+  "imp.req3": "Loopback, link-local, private-network hosts, and URLs with embedded credentials are blocked, including hosts that resolve to them.",
   "imp.warnHttps": "Only https:// URLs are accepted for security.",
   "imp.warnCreds": "URLs with embedded credentials are rejected.",
   "imp.warnComplete": "Enter a complete URL starting with https://",
@@ -419,6 +419,10 @@ const en = {
   "now.volumePct": "Volume {pct}%",
   "now.nextTitle": "Play next in playlist (Ctrl/Cmd + Right)",
   "insp.aria2": "Wallpaper inspector",
+  "target.all": "All displays",
+  "target.primary": "Primary display",
+  "target.display": "Display {index}",
+  "app.onTarget": "on {target}",
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -688,7 +692,7 @@ const th: Record<TranslationKey, string> = {
   "disp.scaleSuffix": "สเกล {scale}x",
   "imp.title": "ดาวน์โหลดสื่อจาก URL โดยตรง",
   "imp.hint": "ดาวน์โหลดไฟล์ .mp4, .webm, .mov, .mkv, .png, .jpg, .gif หรือ .bmp ไปยังโฟลเดอร์",
-  "imp.folder": "Wallpaper/Imports",
+  "imp.folder": "Pictures/Lumora/Imports",
   "imp.label": "ที่อยู่ไฟล์ HTTPS โดยตรง",
   "imp.placeholder": "https://example.com/loop.mp4",
   "imp.downloading": "กำลังดาวน์โหลด...",
@@ -699,7 +703,7 @@ const th: Record<TranslationKey, string> = {
   "imp.requirements": "เงื่อนไขการดาวน์โหลด",
   "imp.req1": "ใช้ URL ไฟล์ HTTPS โดยตรงขนาดไม่เกิน 512 MB เท่านั้น ตรวจ redirect ทุกครั้ง",
   "imp.req2": "ขูดหน้าเว็บ HTML หรือหน้าแกลเลอรีอัตโนมัติไม่ได้ วาง URL ไฟล์โดยตรง",
-  "imp.req3": "ที่อยู่ loopback เครือข่ายภายใน และ URL ที่มีรหัสผ่านฝังอยู่ ถูกบล็อกทั้งหมด",
+  "imp.req3": "ที่อยู่ loopback เครือข่ายภายใน และ URL ที่มีรหัสผ่านฝังอยู่ ถูกบล็อกทั้งหมด รวมถึงชื่อโดเมนที่แปลงไปยังที่อยู่เหล่านั้น",
   "imp.warnHttps": "รับเฉพาะ URL https:// เพื่อความปลอดภัย",
   "imp.warnCreds": "URL ที่มีข้อมูลเข้าสู่ระบบฝังอยู่ถูกปฏิเสธ",
   "imp.warnComplete": "กรอก URL https:// ให้ครบ",
@@ -842,6 +846,10 @@ const th: Record<TranslationKey, string> = {
   "now.volumePct": "เสียง {pct}%",
   "now.nextTitle": "เล่นภาพถัดไปในเพลย์ลิสต์ (Ctrl/Cmd + Right)",
   "insp.aria2": "รายละเอียดวอลเปเปอร์",
+  "target.all": "ทุกจอ",
+  "target.primary": "จอหลัก",
+  "target.display": "จอ {index}",
+  "app.onTarget": "บน {target}",
 };
 
 export const translations: Record<Language, Record<TranslationKey, string>> = { en, th };

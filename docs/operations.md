@@ -1,6 +1,6 @@
 # Operations
 
-This page is the runbook for a machine that runs Lumora. Version 0.1.2 has
+This page is the runbook for a machine that runs Lumora. Version 0.1.3 has
 installer packages for Windows and Linux, and no daemon config file. The process uses built-in defaults.
 
 ## Processes

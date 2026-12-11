@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  Version <code>0.1.2</code> · IPC Protocol <code>v1</code> · Licensed under <a href="LICENSE">Apache 2.0</a>
+  Version <code>0.1.3</code> · IPC Protocol <code>v1</code> · Licensed under <a href="LICENSE">Apache 2.0</a>
 </p>
 
 ---
@@ -21,8 +21,8 @@ Get the latest build from the [Releases page](https://github.com/5456SoDa/iris-r
 
 | Platform | File | Notes |
 | --- | --- | --- |
-| Windows 10 / 11 (x64) | `Lumora_0.1.2_x64-setup.exe` | Installer. Adds a Start menu entry and an uninstaller. |
-| Linux (x64) | `Lumora_0.1.2_amd64.deb` | Debian package. Raw `lumora` and `iris-daemon` binaries are also attached. |
+| Windows 10 / 11 (x64) | `Lumora_0.1.3_x64-setup.exe` | Installer. Adds a Start menu entry and an uninstaller. |
+| Linux (x64) | `Lumora_0.1.3_amd64.deb` | Debian package. Raw `lumora` and `iris-daemon` binaries are also attached. |
 
 Windows: this build is not code-signed yet, so SmartScreen may warn on first run. Choose **More info -> Run anyway**. Linux builds are experimental; GNOME Wayland needs the bundled Shell extension. See [Guide.md](Guide.md) and [docs/platforms.md](docs/platforms.md).
 
@@ -36,7 +36,7 @@ Windows: this build is not code-signed yet, so SmartScreen may warn on first run
 ### Install and run (Linux)
 
 ```bash
-sudo apt install ./Lumora_0.1.2_amd64.deb
+sudo apt install ./Lumora_0.1.3_amd64.deb
 lumora
 ```
 
@@ -101,7 +101,7 @@ Lumora is strictly a local desktop application built for the user who launches i
   * **Library & Inspector**: Browse local directories with batched thumbnails, async package previews, instant search (`/`), media-type filtering, grid/list layouts, favorites, copyable paths, drag-and-drop loading, and inline scaling, speed, volume, and audio-reactive tuning.
   * **Multi-Monitor Topology & Telemetry**: Visual display layout matching real output aspect ratios, per-monitor target selection and pause/clear controls, plus live CPU sparklines, memory bars, network utilization, and AC/battery status.
   * **Slideshows & Playlists**: Build multi-image slideshows with Shift-click range selection or maintain persistent rotating queues with shuffle and a live transition countdown.
-  * **Direct HTTPS Media Importer**: Fetch remote images and videos (`mp4`, `webm`, `mov`, `mkv`, `png`, `jpg`, `gif`, `bmp`, up to `512 MB`) directly into `Wallpaper/Imports` with private-IP, loopback, credential, and redirect SSRF protections.
+  * **Direct HTTPS Media Importer**: Fetch remote images and videos (`mp4`, `webm`, `mov`, `mkv`, `png`, `jpg`, `gif`, `bmp`, up to `512 MB`) directly into `Pictures/Lumora/Imports` with private-IP, loopback, credential, and redirect SSRF protections.
   * **GNOME Wayland Integration**: Built-in status diagnostics and one-click installation for the bundled `iris-wallpaper@iris` GNOME Shell extension.
 * **System & Power Awareness**
   * Configurable active FPS caps and battery-saver frame limits.

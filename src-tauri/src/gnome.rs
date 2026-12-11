@@ -63,6 +63,9 @@ pub async fn install_gnome_extension() -> Result<ExtensionStatus, String> {
 }
 
 fn install_sync() -> Result<ExtensionStatus, String> {
+    if !cfg!(target_os = "linux") {
+        return Err("the GNOME extension is only used on Linux desktop sessions".to_owned());
+    }
     let dir = extension_dir().ok_or_else(|| "the home directory is unknown".to_owned())?;
     fs::create_dir_all(&dir).map_err(|err| format!("{}: {err}", dir.display()))?;
     write_atomic(&dir.join("extension.js"), EXTENSION_JS)?;
@@ -122,6 +125,11 @@ fn is_gnome_session() -> bool {
 }
 
 fn extension_dir() -> Option<PathBuf> {
+    // GNOME Shell runs on Linux only. Other platforms never install or
+    // report a copy, and the manager hides the section there.
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
     let base = match std::env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
         Some(value) => PathBuf::from(value),
         None => PathBuf::from(std::env::var_os("HOME")?)

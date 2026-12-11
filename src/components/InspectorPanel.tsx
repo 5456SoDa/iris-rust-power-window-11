@@ -66,7 +66,7 @@ export function InspectorPanel({
         aria-label={t(settings.language, "insp.aria")}
         className="glass-panel rounded-[var(--radius-lg)] border p-5"
       >
-        <div className="flex aspect-video flex-col items-center justify-center rounded-[var(--radius-md)] border border-dashed border-border bg-surface-2/50 p-4 text-center">
+        <div className="flex aspect-video max-h-56 flex-col items-center justify-center rounded-[var(--radius-md)] border border-dashed border-border bg-surface-2/50 p-4 text-center">
           <p className="text-sm font-medium text-foreground">{t(settings.language, "insp.none")}</p>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             {t(settings.language, "insp.noneHint")}
@@ -75,7 +75,7 @@ export function InspectorPanel({
         <div className="mt-4 space-y-2 border-t border-border pt-4 text-xs text-muted-foreground">
           <div className="flex items-center justify-between">
             <span>{t(settings.language, "insp.targetDisplay")}</span>
-            <span className="font-medium text-foreground">{targetLabel(scope)}</span>
+            <span className="font-medium text-foreground">{targetLabel(scope, settings.language)}</span>
           </div>
           <div className="flex items-center justify-between">
             <span>{t(settings.language, "insp.scaleMode")}</span>
@@ -157,7 +157,7 @@ export function InspectorPanel({
         {isActiveOnScope ? (
           <span className="glass-chrome absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-white/20 px-2.5 py-1 text-xs font-medium text-foreground">
             <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
-            {t(settings.language, "insp.activeOn", { target: targetLabel(scope) })}
+            {t(settings.language, "insp.activeOn", { target: targetLabel(scope, settings.language) })}
           </span>
         ) : null}
       </div>
@@ -240,7 +240,7 @@ export function InspectorPanel({
                 ? t(settings.language, "insp.applying")
                 : isActiveOnScope
                   ? t(settings.language, "insp.applyTuning")
-                  : t(settings.language, "insp.applyTo", { target: targetLabel(scope) })}
+                  : t(settings.language, "insp.applyTo", { target: targetLabel(scope, settings.language) })}
           </span>
         </Button>
 

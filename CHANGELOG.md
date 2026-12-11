@@ -4,6 +4,39 @@ All notable changes to Lumora are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Lumora uses a two-part version: `0.1.x` is a patch line.
 
+## [0.1.3] - 2026-12-11
+
+### Fixed
+
+- The target name in Thai stayed English: buttons, toasts, and the inspector
+  said "All displays" and "Display 1" inside the Thai interface. They now use
+  Thai labels ("ทุกจอ", "จอหลัก", "จอ 1").
+- Settings showed the GNOME Shell extension section on Windows, and the install
+  button wrote a GNOME extension into `%USERPROFILE%\.local\share` there. The
+  section is now Linux + GNOME only, and the install command refuses other
+  platforms.
+- The URL importer checked the first link and the final link, but the HTTP
+  client followed redirects itself, so a redirect to a local address was still
+  requested. It now follows each hop itself and rejects a host that resolves to
+  a loopback, private, or link-local address before the request.
+- Imports went to `Wallpaper/Imports` on some machines and
+  `Pictures/Iris` on others, while the UI named one folder. They now always go
+  to `Pictures/Lumora/Imports`, and the UI names that folder.
+- The default library lookup looked for `Pictures/Iris` only. It now prefers
+  `Pictures/Lumora` and keeps `Pictures/Iris` as a fallback.
+- The download request identified itself as `Iris/0.1`. It now uses the real
+  product name and version.
+
+### Changed
+
+- The `Settings` footer shows `v0.1.3` in both languages.
+
+### Upgrade from 0.1.2
+
+Install `Lumora_0.1.3_x64-setup.exe` over the existing copy. The wizard keeps
+the current wallpaper, settings, favorites, playlist, and sign-in entry. You do
+not need to uninstall 0.1.2 first.
+
 ## [0.1.2] - 2026-12-11
 
 ### Added

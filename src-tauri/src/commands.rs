@@ -293,6 +293,7 @@ pub fn default_library_path() -> String {
     for candidate in [
         home.join("Wallpaper"),
         home.join("Pictures"),
+        home.join("Pictures").join("Lumora"),
         home.join("Pictures").join("Iris"),
         home,
     ] {

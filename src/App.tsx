@@ -233,7 +233,11 @@ function App() {
       try {
         await wallpaper.apply(target, config);
         await daemon.refresh();
-        toasts.push("success", t(settingsRef.current.language, "app.applied"), `${item.title} on ${targetLabel(target)}`);
+        toasts.push(
+          "success",
+          t(settingsRef.current.language, "app.applied"),
+          `${item.title} ${t(settingsRef.current.language, "app.onTarget", { target: targetLabel(target, settingsRef.current.language) })}`,
+        );
       } catch (err) {
         toasts.push("error", t(settingsRef.current.language, "app.applyFailed"), errorText(err));
       }
@@ -355,7 +359,7 @@ function App() {
         toasts.push(
           "info",
           paused ? t(settings.language, "app.pausedToast") : t(settings.language, "app.resumedToast"),
-          targetLabel(target),
+          targetLabel(target, settings.language),
         );
       } catch (err) {
         toasts.push(
@@ -373,7 +377,7 @@ function App() {
       try {
         await wallpaper.clear(target);
         await daemon.refresh();
-        toasts.push("info", t(settings.language, "app.clearedToast"), targetLabel(target));
+        toasts.push("info", t(settings.language, "app.clearedToast"), targetLabel(target, settings.language));
       } catch (err) {
         toasts.push("error", t(settings.language, "app.clearFailed"), errorText(err));
       }

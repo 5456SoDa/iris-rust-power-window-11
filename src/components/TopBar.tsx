@@ -167,7 +167,7 @@ export function TopBar({
           >
             <IconPlay size={14} />
             <span>
-              {applyPending ? t(language, "top.applying") : `${t(language, "top.applyTo")} ${targetLabel(scope)}`}
+              {applyPending ? t(language, "top.applying") : `${t(language, "top.applyTo")} ${targetLabel(scope, language)}`}
             </span>
           </Button>
         ) : null}

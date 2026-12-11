@@ -121,14 +121,14 @@ export interface ExtensionStatus {
 
 export type PageId = "library" | "displays" | "playlist" | "import" | "settings";
 
-export function targetLabel(target: MonitorTarget): string {
+export function targetLabel(target: MonitorTarget, lang: Language = "en"): string {
   switch (target.kind) {
     case "all":
-      return "All displays";
+      return translate(lang, "target.all");
     case "primary":
-      return "Primary display";
+      return translate(lang, "target.primary");
     case "index":
-      return `Display ${target.index}`;
+      return translate(lang, "target.display", { index: target.index });
     case "connector":
       return target.name;
   }
