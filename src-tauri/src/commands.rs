@@ -821,7 +821,9 @@ pub(crate) fn base64_encode(bytes: &[u8]) -> String {
 #[cfg(windows)]
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]
-const RUN_VALUE: &str = "IrisDaemon";
+const RUN_VALUE: &str = "LumoraDaemon";
+#[cfg(windows)]
+const LEGACY_RUN_VALUE: &str = "IrisDaemon";
 
 /// Path of the engine binary that sits next to the manager.
 #[cfg(windows)]
@@ -854,15 +856,16 @@ fn reg(args: &[&str]) -> Result<bool, String> {
 #[cfg(windows)]
 fn autostart_enabled() -> bool {
     reg(&["query", RUN_KEY, "/v", RUN_VALUE]).unwrap_or(false)
+        || reg(&["query", RUN_KEY, "/v", LEGACY_RUN_VALUE]).unwrap_or(false)
 }
 
 /// The Run value text, when present. Used to spot a stale path after an
 /// upgrade moves the install (for example 0.1.0 MSI in Program Files to
 /// 0.1.1 NSIS in LocalAppData). The daemon file there is gone.
 #[cfg(windows)]
-fn autostart_command() -> Option<String> {
+fn autostart_command_named(value_name: &str) -> Option<String> {
     let output = std::process::Command::new("reg")
-        .args(["query", RUN_KEY, "/v", RUN_VALUE])
+        .args(["query", RUN_KEY, "/v", value_name])
         .output()
         .ok()?;
     if !output.status.success() {
@@ -870,8 +873,8 @@ fn autostart_command() -> Option<String> {
     }
     let text = String::from_utf8_lossy(&output.stdout);
     for line in text.lines() {
-        let mut parts = line.splitn(3, char::is_whitespace);
-        // Lines look like:    IrisDaemon    REG_SZ    "C:\\path\\iris-daemon.exe"
+        let mut parts = line.split_whitespace();
+        // Lines look like:    LumoraDaemon REG_SZ    "C:\\path\\iris-daemon.exe"
         let _name = parts.next()?;
         let kind = parts.next()?;
         if !kind.eq_ignore_ascii_case("REG_SZ") {
@@ -894,18 +897,32 @@ fn autostart_command() -> Option<String> {
 /// no entry means no fix.
 #[cfg(windows)]
 pub(crate) fn ensure_autostart_current() {
-    let Some(current) = autostart_command() else {
-        return;
-    };
     let Ok(expected) = daemon_beside_manager() else {
         return;
     };
     let expected_text = expected.display().to_string();
-    if current.eq_ignore_ascii_case(&expected_text) && expected.is_file() {
+    let current = autostart_command_named(RUN_VALUE);
+    let legacy = autostart_command_named(LEGACY_RUN_VALUE);
+    if current.is_none() && legacy.is_none() {
+        // Sign-in start is off. Keep it off.
+        return;
+    }
+    let already_current = current
+        .as_deref()
+        .map(|text| text.eq_ignore_ascii_case(&expected_text))
+        .unwrap_or(false)
+        && expected.is_file();
+    if already_current {
+        if legacy.is_some() {
+            let _ = reg(&["delete", RUN_KEY, "/v", LEGACY_RUN_VALUE, "/f"]);
+        }
         return;
     }
     match autostart_write(true) {
-        Ok(()) => tracing::info!("sign-in start now points at {expected_text}"),
+        Ok(()) => {
+            let _ = reg(&["delete", RUN_KEY, "/v", LEGACY_RUN_VALUE, "/f"]);
+            tracing::info!("sign-in start now points at {expected_text}");
+        }
         Err(err) => tracing::warn!("sign-in start fix: {err}"),
     }
 }
@@ -926,6 +943,7 @@ fn autostart_write(enabled: bool) -> Result<(), String> {
     } else {
         // Removing a value that is not there is not an error.
         let _ = reg(&["delete", RUN_KEY, "/v", RUN_VALUE, "/f"])?;
+        let _ = reg(&["delete", RUN_KEY, "/v", LEGACY_RUN_VALUE, "/f"])?;
         Ok(())
     }
 }

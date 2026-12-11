@@ -13,6 +13,7 @@
 !macro IrisUninstallCleanup
   StrCmp $UpdateMode "1" iris_cleanup_done
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "IrisDaemon"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "LumoraDaemon"
   StrCmp $LOCALAPPDATA "" iris_cleanup_done
   RMDir /r "$LOCALAPPDATA\iris\state"
   RMDir /r "$LOCALAPPDATA\iris\video-wallpaper"
@@ -43,6 +44,24 @@
 
 !macro NSIS_HOOK_POSTINSTALL
   !insertmacro IrisStopDaemon
+  !insertmacro IrisFixAutostart
+!macroend
+
+; Point sign-in start at the daemon in this install folder when the user
+; had it on under either name (legacy IrisDaemon or LumoraDaemon). The
+; manager also repairs this on launch; this keeps sign-in working even
+; before the manager is opened after an install or upgrade.
+!macro IrisFixAutostart
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "IrisDaemon"
+  StrCmp $0 "" lumora_fix_new
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "LumoraDaemon" '"$INSTDIR\iris-daemon.exe"'
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "IrisDaemon"
+  Goto lumora_fix_done
+  lumora_fix_new:
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "LumoraDaemon"
+  StrCmp $0 "" lumora_fix_done
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "LumoraDaemon" '"$INSTDIR\iris-daemon.exe"'
+  lumora_fix_done:
 !macroend
 
 

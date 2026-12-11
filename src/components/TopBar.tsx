@@ -82,7 +82,7 @@ export function TopBar({
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-$1{t(language, "top.allDisplays")}
+{t(language, "top.allDisplays")}
             </button>
             {monitors.map((monitor) => {
               const target: MonitorTarget = { kind: "connector", name: monitor.connector };
@@ -147,7 +147,7 @@ $1{t(language, "top.allDisplays")}
             {telemetry.fullscreen ? (
               <span className="inline-flex items-center gap-1 font-medium text-warning">
                 <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
-$1{t(language, "top.fullscreen")}
+{t(language, "top.fullscreen")}
               </span>
             ) : telemetry.on_battery ? (
               <span className="tabular-nums text-muted-foreground">

@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-  Read-only check of Iris install state on Windows.
+  Read-only check of Lumora (legacy Iris) install state on Windows.
 
 .DESCRIPTION
   Checks, without changing any real data:
     1. Installed app (uninstall registry entry) and its exe files
-    2. Sign-in autostart value (HKCU Run -> IrisDaemon) and its target file
+    2. Sign-in autostart value (HKCU Run -> LumoraDaemon, or legacy IrisDaemon) and its target file
     3. First-run marker file
     4. Saved active wallpaper (active-wallpaper.json) and its source file
     5. State folders that should survive an upgrade
@@ -27,7 +27,7 @@
 .NOTES
   Exit code is 1 when any check is FAIL, otherwise 0.
   A running daemon is reported as WARN when absent, because the daemon does
-  not start by itself until Iris is opened once.
+  not start by itself until Lumora is opened once.
 #>
 param(
     [string]$Baseline,
@@ -39,7 +39,8 @@ $ErrorActionPreference = "Continue"
 $stateDir = Join-Path $env:LOCALAPPDATA "iris\state"
 $videoDir = Join-Path $env:LOCALAPPDATA "iris\video-wallpaper"
 $runKey   = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
-$runValue = "IrisDaemon"
+$runValue = "LumoraDaemon"
+$legacyRunValue = "IrisDaemon"
 
 $findings = New-Object System.Collections.Generic.List[object]
 
@@ -58,28 +59,40 @@ $uninstallRoots = @(
 )
 foreach ($root in $uninstallRoots) {
     Get-ItemProperty $root -ErrorAction SilentlyContinue |
-        Where-Object { $_.DisplayName -like "*iris*" } |
+        Where-Object { $_.DisplayName -like "*lumora*" -or $_.DisplayName -like "*iris*" } |
         ForEach-Object {
             if ($_.InstallLocation) { $installLocations += $_.InstallLocation.Trim().Trim('"').TrimEnd("\") }
             Add-Check "install-entry" "PASS" ("{0} version {1} at {2}" -f $_.DisplayName, $_.DisplayVersion, $_.InstallLocation)
         }
 }
 if ($installLocations.Count -eq 0) {
-    Add-Check "install-entry" "FAIL" "no Iris uninstall entry found in registry"
+    Add-Check "install-entry" "FAIL" "no Lumora/Iris uninstall entry found in registry"
     $common = @(
+        (Join-Path $env:LOCALAPPDATA "Lumora"),
+        (Join-Path $env:LOCALAPPDATA "iris"),
+        (Join-Path $env:LOCALAPPDATA "Programs\lumora"),
         (Join-Path $env:LOCALAPPDATA "Programs\iris"),
+        (Join-Path $env:ProgramFiles "lumora"),
         (Join-Path $env:ProgramFiles "iris")
     )
-    $installLocations = $common | Where-Object { Test-Path (Join-Path $_ "iris.exe") }
+    foreach ($loc in $common) {
+        if ((Test-Path (Join-Path $loc "lumora.exe")) -or (Test-Path (Join-Path $loc "iris.exe"))) {
+            $installLocations += $loc
+        }
+    }
 }
 
-foreach ($exeName in @("iris.exe", "iris-daemon.exe")) {
+foreach ($exeName in @("lumora.exe", "iris.exe", "iris-daemon.exe")) {
     $found = $false
     foreach ($loc in $installLocations) {
         if (Test-Path (Join-Path $loc $exeName)) { $found = $true; break }
     }
     if ($found) {
         Add-Check "exe:$exeName" "PASS" "found under install location"
+    } elseif ($exeName -eq "iris.exe") {
+        Add-Check "exe:$exeName" "WARN" "legacy manager exe not present (expected after Lumora rename)"
+    } elseif ($exeName -eq "lumora.exe") {
+        Add-Check "exe:$exeName" "FAIL" "not found in: $($installLocations -join '; ')"
     } else {
         Add-Check "exe:$exeName" "FAIL" "not found in: $($installLocations -join '; ')"
     }
@@ -87,18 +100,32 @@ foreach ($exeName in @("iris.exe", "iris-daemon.exe")) {
 
 # --- 2. Sign-in autostart ---------------------------------------------------
 $runCmd = $null
+$activeRunValue = $runValue
 try {
     $runCmd = (Get-ItemProperty -Path $runKey -Name $runValue -ErrorAction Stop).$runValue
 } catch { }
+if (-not $runCmd) {
+    try {
+        $runCmd = (Get-ItemProperty -Path $runKey -Name $legacyRunValue -ErrorAction Stop).$legacyRunValue
+        $activeRunValue = $legacyRunValue
+    } catch { }
+}
 if ($runCmd) {
     $target = $runCmd.Trim('"')
     if (Test-Path $target) {
-        Add-Check "autostart" "PASS" "$runValue -> $runCmd"
+        Add-Check "autostart" "PASS" "$activeRunValue -> $runCmd"
+        if ($target -like "*Lumora*") {
+            Add-Check "autostart-target" "PASS" "points at the Lumora folder"
+        } elseif ($target -like "*\\iris\\*") {
+            Add-Check "autostart-target" "WARN" "points at the old iris folder (manager will move it on next launch): $runCmd"
+        } else {
+            Add-Check "autostart-target" "WARN" "custom path: $runCmd"
+        }
     } else {
-        Add-Check "autostart" "FAIL" "$runValue points to a missing file: $runCmd"
+        Add-Check "autostart" "FAIL" "$activeRunValue points to a missing file: $runCmd"
     }
 } else {
-    Add-Check "autostart" "FAIL" "$runValue is not set in $runKey"
+    Add-Check "autostart" "FAIL" "$runValue/$legacyRunValue is not set in $runKey"
 }
 
 # --- 3. First-run marker -----------------------------------------------------
@@ -115,6 +142,8 @@ $activeSourcePath = $null
 if (Test-Path $activeFile) {
     try {
         $cfg = Get-Content $activeFile -Raw | ConvertFrom-Json
+        if ($cfg.source.path) { $activeSourcePath = $cfg.source.path }
+        if ($cfg.source.Path) { $activeSourcePath = $cfg.source.Path }
         foreach ($prop in $cfg.source.PSObject.Properties) {
             if ($prop.Value.path) { $activeSourcePath = $prop.Value.path }
             if ($prop.Value.Path) { $activeSourcePath = $prop.Value.Path }
