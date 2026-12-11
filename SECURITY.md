@@ -1,6 +1,6 @@
 # Security policy
 
-Iris draws behind the desktop and loads wallpaper files the operator chooses.
+Lumora draws behind the desktop and loads wallpaper files the operator chooses.
 Treat a bug that crosses that boundary as a vulnerability.
 
 ## Supported versions
@@ -18,7 +18,7 @@ Report privately. Do not open a public GitHub issue, pull request, or
 discussion for a suspected vulnerability.
 
 1. Open a draft advisory:
-   <https://github.com/ayoubzulfiqar/iris/security/advisories/new>
+   <https://github.com/5456SoDa/iris-rust-power-window-11/security/advisories/new>
 2. Include the version or commit, the operating system, and a minimal way to
    reproduce the issue.
 3. Say what an attacker gains: code execution, file read outside the wallpaper
@@ -56,8 +56,8 @@ the maintainer does not have.
 - Missing hardware decode. Video falls back to a software decoder.
 - Denial of service by a huge image the operator asked the daemon to open,
   inside the documented size caps.
-- Vulnerabilities in unpacked third-party crates that Iris does not expose.
-  Report those upstream, and mention Iris only when a caller in this tree
+- Vulnerabilities in unpacked third-party crates that Lumora does not expose.
+  Report those upstream, and mention Lumora only when a caller in this tree
   makes the bug reachable.
 
 ## Disclosure

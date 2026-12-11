@@ -21,8 +21,14 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
+
+      - name: Install frontend packages
+        run: bun install --frozen-lockfile
 
       - name: Install native libraries
         run: |
@@ -62,15 +68,28 @@ jobs:
           fi
           echo "LIBCLANG_PATH=$(dirname "$libclang_file")" >> "$GITHUB_ENV"
 
-      - name: Check tag matches package version on tag builds
+      - name: Check tag matches every version file on tag builds
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           tag_version="${GITHUB_REF_NAME#v}"
-          pkg_version="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "(.*)"/\1/')"
-          if [ -z "$tag_version" ] || [ -z "$pkg_version" ] || [ "$tag_version" != "$pkg_version" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version $pkg_version" >&2
+          if [ -z "$tag_version" ]; then
+            echo "Tag $GITHUB_REF_NAME has no version" >&2
             exit 1
           fi
+          cargo_version="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "(.*)"/\1/')"
+          npm_version="$(grep -m1 '"version"' package.json | sed -E 's/.*"version": *"([^"]+)".*/\1/')"
+          tauri_version="$(grep -m1 '"version"' src-tauri/tauri.conf.json | sed -E 's/.*"version": *"([^"]+)".*/\1/')"
+          for entry in "Cargo.toml=$cargo_version" "package.json=$npm_version" "tauri.conf.json=$tauri_version"; do
+            file="${entry%%=*}"
+            value="${entry#*=}"
+            if [ "$tag_version" != "$value" ]; then
+              echo "Tag $GITHUB_REF_NAME does not match $file version $value" >&2
+              exit 1
+            fi
+          done
+
+      - name: Build the frontend
+        run: bun run build
 
       - name: Run engine tests
         run: cargo test --lib
@@ -196,6 +215,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
@@ -206,4 +228,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist-binaries/**/*
-          generate_release_notes: true
+          body_path: CHANGELOG.md

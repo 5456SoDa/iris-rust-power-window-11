@@ -14,7 +14,7 @@ line.
    you are touching.
 2. Search open issues. A bug report belongs in the bug template. A
    vulnerability belongs in a
-   [private advisory](https://github.com/ayoubzulfiqar/iris/security/advisories/new),
+   [private advisory](https://github.com/5456SoDa/iris-rust-power-window-11/security/advisories/new),
    as [SECURITY.md](SECURITY.md) describes.
 3. Keep the patch limited to the behavior you are changing.
 

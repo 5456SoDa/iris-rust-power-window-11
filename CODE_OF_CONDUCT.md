@@ -61,7 +61,7 @@ representative at an online or offline event.
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the community leaders responsible for enforcement by opening a
 private GitHub security advisory on
-[ayoubzulfiqar/iris](https://github.com/ayoubzulfiqar/iris/security/advisories/new)
+[5456SoDa/iris-rust-power-window-11](https://github.com/5456SoDa/iris-rust-power-window-11/security/advisories/new)
 with the title prefix `[conduct]`.
 
 Do not file a public issue for a conduct report. All complaints will be

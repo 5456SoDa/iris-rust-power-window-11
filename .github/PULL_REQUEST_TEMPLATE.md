@@ -35,4 +35,4 @@ checks you could not run.
 
 ## License
 
-This contribution is made under the [Apache License 2.0](https://github.com/ayoubzulfiqar/iris/blob/main/LICENSE).
+This contribution is made under the [Apache License 2.0](https://github.com/5456SoDa/iris-rust-power-window-11/blob/main/LICENSE).

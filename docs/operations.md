@@ -1,6 +1,6 @@
 # Operations
 
-This page is the runbook for a machine that runs Iris. Version 0.1.1 has
+This page is the runbook for a machine that runs Lumora. Version 0.1.2 has
 installer packages for Windows and Linux, and no daemon config file. The process uses built-in defaults.
 
 ## Processes
@@ -8,7 +8,7 @@ installer packages for Windows and Linux, and no daemon config file. The process
 | Binary | How it starts | What "healthy" looks like |
 | --- | --- | --- |
 | `iris-daemon` | `cargo run -p iris-daemon --bin iris-daemon`, or the manager supervisor | The IPC endpoint accepts `ping` and `list_monitors` |
-| `iris` | `bun run tauri dev`, or the bundled app | The tray shows a screen count. The window lists monitors |
+| `lumora` | `bun run tauri dev`, or the bundled app | The tray shows a screen count. The window lists monitors |
 
 The manager starts the daemon when the endpoint is down. It retries for about
 3 seconds (`BUDGET` in `src-tauri/src/supervisor.rs`) and then surfaces the
@@ -85,9 +85,9 @@ Per-output results:
 
 | Outcome | Daemon behavior |
 | --- | --- |
-| Image, scene, or Linux video decodes | GPU slot, state `playing` |
+| Image, scene, or video decodes | GPU slot, state `playing` |
 | Web document opens | Web slot, state `playing` |
-| Video or GIF on Windows | WebView2 slot on the WorkerW, state `playing` |
+| Video or GIF on Windows | Media Foundation and `image` decode into a GPU slot, state `playing` |
 | Webview fails after the software retry | Slot state `failed`, IPC error, daemon stays up |
 | No decodable image in a non-web directory | IPC load error |
 
@@ -137,4 +137,4 @@ published snapshot.
 | Directory entries walked while searching for a still | 4 096 |
 
 A wallpaper inside these caps can still be slow to decode. That stalls the
-apply call, not a process watchdog, because Iris has no watchdog.
+apply call, not a process watchdog, because Lumora has no watchdog.

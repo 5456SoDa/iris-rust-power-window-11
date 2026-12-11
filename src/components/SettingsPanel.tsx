@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
+import { getVersion } from "@tauri-apps/api/app";
 import {
   autostartStatus,
   daemonLogDir,
@@ -92,6 +93,7 @@ export function SettingsPanel({
   const [extStatus, setExtStatus] = useState<ExtensionStatus | null>(null);
   const [extBusy, setExtBusy] = useState(false);
   const [extError, setExtError] = useState<string | null>(null);
+  const [appVersion, setAppVersion] = useState<string | null>(null);
 
   useEffect(() => {
     setPathDraft(settings.libraryPath);
@@ -124,6 +126,12 @@ export function SettingsPanel({
     return () => {
       active = false;
     };
+  }, []);
+
+  useEffect(() => {
+    getVersion()
+      .then(setAppVersion)
+      .catch(() => setAppVersion(null));
   }, []);
 
   async function onToggleAutostart(next: boolean) {
@@ -725,6 +733,10 @@ export function SettingsPanel({
           }}
         >{t(settings.language, "settings.resetButton")}</Button>
       </div>
+      <p className="text-center text-xs text-muted-foreground">
+        {t(settings.language, "settings.version")}
+        {appVersion ? ` v${appVersion}` : ""}
+      </p>
     </div>
   );
 }

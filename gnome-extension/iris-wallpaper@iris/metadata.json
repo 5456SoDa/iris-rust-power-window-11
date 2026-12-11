@@ -4,5 +4,5 @@
   "description": "Places Iris video and GIF windows behind the desktop icons and lets clicks pass through.",
   "version": 5,
   "shell-version": ["49", "50", "51"],
-  "url": "https://github.com/ayoubzulfiqar/iris"
+  "url": "https://github.com/5456SoDa/iris-rust-power-window-11"
 }

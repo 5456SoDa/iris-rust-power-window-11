@@ -9,7 +9,7 @@ daemon returns an unsupported error there.
 | --- | --- | --- |
 | Still image and `.pkg` preview | Yes | Yes |
 | Scene graph and particles | Yes | Yes |
-| Video and GIF | FFmpeg on a GPU layer when layer-shell exists; otherwise the Shell extension | WebView2 on the WorkerW behind the icons |
+| Video and GIF | FFmpeg on a GPU layer when layer-shell exists; otherwise the Shell extension | Media Foundation (NV12) and `image` GIF into wgpu surfaces |
 | Audio spectrum | cpal capture | WASAPI loopback into the same engine |
 | Web wallpaper | WebKitGTK via `wry` | WebView2 via `wry` |
 | Desktop placement | `zwlr_layer_shell_v1` background layer | WorkerW behind the icons |
@@ -40,12 +40,12 @@ layer, falling back to a still image if FFmpeg cannot open the file.
 An HTML wallpaper (`type: web`) still opens a GTK webview. On Wayland the
 desktop type hint is advisory and the compositor chooses the position.
 
-On Windows, video and GIF are staged per monitor for WebView2 and hosted inside
-a `DesktopWindow` reparented onto the `WorkerW` behind the desktop icons
-(supporting both top-level `WorkerW` and Windows 11 24H2+ child-of-`Progman`
-layouts, with Per-Monitor V2 DPI awareness and `TaskbarCreated` re-attachment on
-Explorer restart). A shell that never creates the WorkerW logs an injection
-warning and leaves the window borderless.
+On Windows, each monitor owns its own video decoder and draws video or GIF
+frames into a wgpu surface on a `DesktopWindow` reparented onto the `WorkerW`
+behind the desktop icons (supporting both top-level `WorkerW` and Windows 11
+24H2+ child-of-`Progman` layouts, with Per-Monitor V2 DPI awareness and
+`TaskbarCreated` re-attachment on Explorer restart). A shell that never creates
+the WorkerW logs an injection warning and leaves the window borderless.
 
 ## Linux present loop
 

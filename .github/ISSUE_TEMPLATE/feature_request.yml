@@ -7,7 +7,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Read [the architecture](https://github.com/ayoubzulfiqar/iris/blob/main/docs/architecture.md)
+        Read [the architecture](https://github.com/5456SoDa/iris-rust-power-window-11/blob/main/docs/architecture.md)
         before asking for a feature that crosses the daemon and the manager.
         Protocol additions have to stay compatible with `PROTOCOL_VERSION`.
   - type: textarea

@@ -53,7 +53,7 @@ does not send it.
 | `iris-render` | One shared `wgpu` 23 device and a surface per output. Still-image, YUV, and scene draws. |
 | `iris-backend-wayland` | `zwlr_layer_shell_v1` background layers and a `calloop` pump. Linux only. |
 | `iris-backend-windows` | WorkerW reparenting, monitor enumeration, `PeekMessageW`, WASAPI loopback. |
-| `iris-video` | VA-API, then NVDEC, then a software FFmpeg decoder. Linux only. Planes are copied on the CPU. |
+| `iris-video` | VA-API, then NVDEC, then a software FFmpeg decoder on Linux. Media Foundation and the `image` GIF decoder on Windows. Planes are copied on the CPU. |
 | `iris-scene` | Parented layers, particle instances, lock-free FFT. Capture uses cpal except on Windows, where WASAPI pushes samples. |
 | `iris-telemetry` | 500 ms CPU, memory, network, and battery sampler. Fullscreen probe for Sway and Win32. |
 | `iris-web` | `wry` webview, `iris://` asset protocol, Wallpaper Engine JavaScript shim. |
@@ -82,8 +82,9 @@ wgpu 23 `Device` and `Queue` are `Arc`, shared across outputs.
 
 ## Slots
 
-A still image, a scene, or a Linux video file on a layer-shell compositor
-becomes a GPU slot. Windows video and GIF play in WebView2 on the WorkerW. A web
+A still image, a scene, or a video file on a layer-shell compositor
+becomes a GPU slot. On Windows, video decodes with Media Foundation and GIF
+with the `image` decoder, and both draw into the same GPU slot. A web
 wallpaper does not. `loader` classifies `type: web` and a bare `index.html`
 before the GPU loader runs, and the daemon stores those instances beside the
 GPU slots. Status, pause, resume, clear, and pointer updates cover both.

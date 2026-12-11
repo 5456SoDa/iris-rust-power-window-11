@@ -1,6 +1,6 @@
 [package]
 name = "lumora"
-version = "0.1.1"
+version = "0.1.2"
 description = "Lumora live wallpaper for Linux and Windows"
 authors = ["Ayoub Zulfiqar"]
 license = "Apache-2.0"

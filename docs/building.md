@@ -62,10 +62,10 @@ Adjust the directory to wherever `libclang.so` lives.
 The supported check target in this tree is `x86_64-pc-windows-gnu`. A native
 Windows build of the manager needs the
 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) runtime.
-The daemon presents with Win32. Still images and scenes use wgpu. Video and
-GIF play in WebView2, and that window is reparented onto the WorkerW behind
-the desktop icons. FFmpeg decode stays Linux-only. `iris_video::supported()`
-is `false` on Windows.
+The daemon presents with Win32. Still images, scenes, video, and GIF all use
+wgpu. Video decodes with Media Foundation to NV12 planes. GIF uses the `image`
+decoder. A web wallpaper still opens WebView2, and that window is reparented
+onto the WorkerW behind the desktop icons. FFmpeg decode stays Linux-only.
 
 ## Release binaries
 

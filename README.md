@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  Version <code>0.1.1</code> · IPC Protocol <code>v1</code> · Licensed under <a href="LICENSE">Apache 2.0</a>
+  Version <code>0.1.2</code> · IPC Protocol <code>v1</code> · Licensed under <a href="LICENSE">Apache 2.0</a>
 </p>
 
 ---
@@ -21,8 +21,8 @@ Get the latest build from the [Releases page](https://github.com/5456SoDa/iris-r
 
 | Platform | File | Notes |
 | --- | --- | --- |
-| Windows 10 / 11 (x64) | `iris_0.1.1_x64-setup.exe` | Installer. Adds a Start menu entry and an uninstaller. |
-| Linux (x64) | `iris_0.1.1_amd64.deb` | Debian package. Raw `iris` and `iris-daemon` binaries are also attached. |
+| Windows 10 / 11 (x64) | `Lumora_0.1.2_x64-setup.exe` | Installer. Adds a Start menu entry and an uninstaller. |
+| Linux (x64) | `Lumora_0.1.2_amd64.deb` | Debian package. Raw `lumora` and `iris-daemon` binaries are also attached. |
 
 Windows: this build is not code-signed yet, so SmartScreen may warn on first run. Choose **More info -> Run anyway**. Linux builds are experimental; GNOME Wayland needs the bundled Shell extension. See [Guide.md](Guide.md) and [docs/platforms.md](docs/platforms.md).
 
@@ -36,8 +36,8 @@ Windows: this build is not code-signed yet, so SmartScreen may warn on first run
 ### Install and run (Linux)
 
 ```bash
-sudo apt install ./iris_0.1.1_amd64.deb
-iris
+sudo apt install ./Lumora_0.1.2_amd64.deb
+lumora
 ```
 
 On GNOME Wayland, open **Settings -> GNOME Shell Wayland integration** inside Lumora and install the bundled extension first.
@@ -94,7 +94,7 @@ Lumora is strictly a local desktop application built for the user who launches i
 
 * **Multi-Format Wallpaper Support**
   * **Packages & Scenes**: Unpacks Wallpaper Engine `.pkg` archives (`.tex` textures, `scene.json` layered compositions, emitters, shaders) and directory-based scenes.
-  * **Video & Animated GIF**: Hardware-accelerated decoding on Linux (VA-API, NVDEC, software fallback via FFmpeg) and WebView2-backed playback behind desktop icons on Windows.
+  * **Video & Animated GIF**: Hardware-accelerated decoding on Linux (VA-API, NVDEC, software fallback via FFmpeg). Windows decodes video with Media Foundation and GIF with the `image` decoder, then draws both through wgpu behind the desktop icons.
   * **Interactive HTML / Web**: Sandboxed WebKitGTK (Linux) and WebView2 (Windows) hosting with custom `iris://` asset routing, pointer forwarding, and live telemetry/audio bridges.
   * **Still Images**: Native composited rendering or desktop-background integration with `Fill`, `Fit`, `Stretch`, and `Center` scaling modes.
 * **Studio Control Interface**
@@ -115,7 +115,7 @@ Lumora is strictly a local desktop application built for the user who launches i
 | --- | --- | --- | --- | --- |
 | **Linux (wlroots Wayland)** | Native `zwlr_layer_shell_v1`, paced by `wl_surface.frame` | FFmpeg (VA-API, NVDEC, software) | WebKitGTK | PipeWire / ALSA FFT via `cpal` |
 | **Linux (GNOME Wayland)** | GSettings (`picture-uri`) for stills; `iris-wallpaper@iris` extension for animated media | FFmpeg piped cleanly to Shell source | WebKitGTK via extension host | PipeWire / ALSA FFT via `cpal` |
-| **Windows 10 / 11 (`x86_64`)** | Borderless host window attached to desktop `Progman` / `WorkerW` (`Per-Monitor V2` DPI + `TaskbarCreated` recovery) | WebView2 behind desktop icons | WebView2 | WASAPI loopback FFT |
+| **Windows 10 / 11 (`x86_64`)** | Borderless host window attached to desktop `Progman` / `WorkerW` (`Per-Monitor V2` DPI + `TaskbarCreated` recovery) | Media Foundation (NV12) and `image` GIF into wgpu surfaces | WebView2 | WASAPI loopback FFT |
 
 ---
 
@@ -128,7 +128,7 @@ crates/
   iris-render/            wgpu 23 rendering surface, pipelines, and WGSL shaders
   iris-backend-wayland/   Wayland wlroots layer-shell output lifecycle
   iris-backend-windows/   Windows WorkerW injection, monitor enumeration, WASAPI loopback
-  iris-video/             Hardware/software FFmpeg video decoding & audio buffering (Linux)
+  iris-video/             FFmpeg video on Linux; Media Foundation video and GIF on Windows
   iris-scene/             2D/particle/shader scene runtime and FFT analyzer
   iris-telemetry/         CPU, per-core load, memory, network, battery, and fullscreen/game probes
   iris-web/               wry webview lifecycle, custom protocol assets, JS telemetry bridge

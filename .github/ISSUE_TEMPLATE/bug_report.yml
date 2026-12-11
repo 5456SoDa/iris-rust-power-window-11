@@ -8,7 +8,7 @@ body:
     attributes:
       value: |
         Search existing issues first. Security reports go to a
-        [private advisory](https://github.com/ayoubzulfiqar/iris/security/advisories/new),
+        [private advisory](https://github.com/5456SoDa/iris-rust-power-window-11/security/advisories/new),
         not here.
   - type: textarea
     id: summary
@@ -38,7 +38,7 @@ body:
     attributes:
       label: Commit or version
       description: Output of `git rev-parse --short HEAD`, or the release tag.
-      placeholder: 0.1.1
+      placeholder: 0.1.2
     validations:
       required: true
   - type: textarea
