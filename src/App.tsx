@@ -23,6 +23,7 @@ import { Button, ErrorBanner } from "./components/ui/Primitives";
 import { useDaemon } from "./hooks/useDaemon";
 import { useToasts } from "./hooks/useToasts";
 import { useWallpaper } from "./hooks/useWallpaper";
+import { t } from "./i18n";
 import {
   isHexColour,
   loadSettings,
@@ -52,12 +53,12 @@ import {
 
 const PAGE_SHORTCUTS: PageId[] = ["library", "displays", "playlist", "import", "settings"];
 
-function parseOptionalFps(value: string, label: string): number | null {
+function parseOptionalFps(value: string, label: string, lang: Parameters<typeof t>[0] = "en"): number | null {
   const trimmed = value.trim();
   if (trimmed === "") return null;
   const parsed = Number(trimmed);
   if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1000) {
-    throw new Error(`${label} must be an integer from 1 to 1000, or empty.`);
+    throw new Error(t(lang, "app.fpsError", { label }));
   }
   return parsed;
 }
@@ -187,8 +188,8 @@ function App() {
       let fps: number | null;
       let battery: number | null;
       try {
-        fps = parseOptionalFps(active.fpsCap, "FPS cap");
-        battery = parseOptionalFps(active.batteryFps, "Battery FPS");
+        fps = parseOptionalFps(active.fpsCap, t(active.language, "app.fpsLabel"), active.language);
+        battery = parseOptionalFps(active.batteryFps, t(active.language, "app.batteryLabel"), active.language);
       } catch {
         return null;
       }
@@ -220,7 +221,7 @@ function App() {
     ) => {
       const config = buildConfig(item, target, active);
       if (!config) {
-        toasts.push("error", "Unsupported asset", "This entry cannot be applied as a wallpaper.");
+        toasts.push("error", t(settingsRef.current.language, "app.unsupported"), t(settingsRef.current.language, "app.unsupportedHint"));
         return;
       }
 
@@ -232,9 +233,9 @@ function App() {
       try {
         await wallpaper.apply(target, config);
         await daemon.refresh();
-        toasts.push("success", "Wallpaper applied", `${item.title} on ${targetLabel(target)}`);
+        toasts.push("success", t(settingsRef.current.language, "app.applied"), `${item.title} on ${targetLabel(target)}`);
       } catch (err) {
-        toasts.push("error", "Failed to apply wallpaper", errorText(err));
+        toasts.push("error", t(settingsRef.current.language, "app.applyFailed"), errorText(err));
       }
     },
     [buildConfig, daemon, toasts, wallpaper],
@@ -250,11 +251,11 @@ function App() {
 
   const onApplyInspected = useCallback(async () => {
     if (!inspection) {
-      toasts.push("info", "Select a wallpaper first");
+      toasts.push("info", t(settingsRef.current.language, "app.selectFirst"));
       return;
     }
     if (!isPlayableKind(inspection.kind)) {
-      toasts.push("info", "Open a folder to pick a playable wallpaper");
+      toasts.push("info", t(settingsRef.current.language, "app.openFolderPlayable"));
       return;
     }
     await applyOne(savedFromInspection(inspection));
@@ -268,7 +269,7 @@ function App() {
       await advancePlaylist();
       await daemon.refresh();
     } catch (err) {
-      toasts.push("error", "Could not advance playlist", errorText(err));
+      toasts.push("error", t(settingsRef.current.language, "app.playlistAdvanceFailed"), errorText(err));
     }
   }, [daemon, toasts]);
 
@@ -353,13 +354,13 @@ function App() {
         await daemon.refresh();
         toasts.push(
           "info",
-          paused ? "Playback paused" : "Playback resumed",
+          paused ? t(settings.language, "app.pausedToast") : t(settings.language, "app.resumedToast"),
           targetLabel(target),
         );
       } catch (err) {
         toasts.push(
           "error",
-          paused ? "Could not pause display" : "Could not resume display",
+          paused ? t(settings.language, "app.pauseFailed") : t(settings.language, "app.resumeFailed"),
           errorText(err),
         );
       }
@@ -372,9 +373,9 @@ function App() {
       try {
         await wallpaper.clear(target);
         await daemon.refresh();
-        toasts.push("info", "Display cleared", targetLabel(target));
+        toasts.push("info", t(settings.language, "app.clearedToast"), targetLabel(target));
       } catch (err) {
-        toasts.push("error", "Could not clear display", errorText(err));
+        toasts.push("error", t(settings.language, "app.clearFailed"), errorText(err));
       }
     },
     [daemon, toasts, wallpaper],
@@ -388,9 +389,9 @@ function App() {
         const info = await inspectPackage(first);
         setInspection(info);
         setPage("library");
-        toasts.push("success", "Loaded dropped item", info.title);
+        toasts.push("success", t(settings.language, "app.droppedLoaded"), info.title);
       } catch (err) {
-        toasts.push("error", "Could not inspect dropped item", errorText(err));
+        toasts.push("error", t(settings.language, "app.droppedFailed"), errorText(err));
       }
     },
     [toasts],
@@ -440,8 +441,8 @@ function App() {
     const ok = await daemon.reconnect();
     toasts.push(
       ok ? "success" : "error",
-      ok ? "Engine daemon ready" : "Could not start daemon",
-      ok ? undefined : daemon.error ?? "Ensure iris-daemon is installed and runnable.",
+      ok ? t(settingsRef.current.language, "app.daemonReady") : t(settingsRef.current.language, "app.daemonStartFailed"),
+      ok ? undefined : daemon.error ?? t(settingsRef.current.language, "app.daemonEnsure"),
     );
   }, [daemon, toasts]);
 
@@ -449,7 +450,7 @@ function App() {
     const ok = await daemon.stop();
     toasts.push(
       ok ? "info" : "error",
-      ok ? "Engine daemon stopped" : "Failed to stop daemon",
+      ok ? t(settingsRef.current.language, "app.daemonStoppedToast") : t(settingsRef.current.language, "app.daemonStopFailed"),
       ok ? undefined : daemon.error ?? undefined,
     );
   }, [daemon, toasts]);
@@ -553,8 +554,8 @@ function App() {
           const ok = await daemon.reconnect();
           toasts.push(
             ok ? "success" : "error",
-            ok ? "Connected to iris-daemon" : "Daemon unreachable",
-            ok ? undefined : daemon.error ?? "Ensure iris-daemon is installed and runnable.",
+            ok ? t(settings.language, "app.connectedToast") : t(settings.language, "app.daemonUnreachable"),
+            ok ? undefined : daemon.error ?? t(settings.language, "app.daemonEnsure"),
           );
         }}
         displayCount={daemon.monitors.length}
@@ -585,10 +586,10 @@ function App() {
           {!daemon.loading && (!daemon.running || daemon.error) ? (
             <div className="mb-5">
               <ErrorBanner
-                title="Daemon connection offline"
+                title={t(settings.language, "app.daemonOfflineTitle")}
                 message={
                   daemon.error ??
-                  "iris-daemon is not responding yet. Reconnect or verify the daemon binary is available."
+                  t(settings.language, "app.daemonOfflineMsg")
                 }
                 action={
                   <Button
@@ -597,7 +598,7 @@ function App() {
                     disabled={daemon.reconnecting}
                     onClick={() => void daemon.reconnect()}
                   >
-                    {daemon.reconnecting ? "Connecting..." : "Reconnect daemon"}
+                    {daemon.reconnecting ? t(settings.language, "app.connecting") : t(settings.language, "app.reconnectDaemon")}
                   </Button>
                 }
               />
@@ -607,6 +608,7 @@ function App() {
           {page === "library" ? (
             <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
               <LibraryView
+                language={settings.language}
                 selectedPath={inspection?.path ?? null}
                 initialPath={settings.libraryPath}
                 favorites={settings.favorites}
@@ -647,8 +649,8 @@ function App() {
                   if (first) void applySaved(first);
                   toasts.push(
                     "success",
-                    "Slideshow started",
-                    `Rotating ${playlist.length} images every ${everySeconds}s`,
+                    t(settings.language, "app.slideshowStarted"),
+                    t(settings.language, "app.slideshowHint", { count: playlist.length, secs: everySeconds }),
                   );
                 }}
                 applyPending={wallpaper.pending}
@@ -678,7 +680,7 @@ function App() {
                       ...current,
                       playlist: [...current.playlist, item],
                     }));
-                    toasts.push("success", "Added to playlist", item.title);
+                    toasts.push("success", t(settingsRef.current.language, "app.addedPlaylist"), item.title);
                   }}
                 />
               </div>
@@ -687,6 +689,7 @@ function App() {
 
           {page === "displays" ? (
             <DisplaySelector
+              language={settings.language}
               monitors={daemon.monitors}
               wallpapers={daemon.wallpapers}
               selected={scope}
@@ -716,9 +719,10 @@ function App() {
 
           {page === "import" ? (
             <ImportLink
+              language={settings.language}
               onImported={(next) => {
                 setInspection(next);
-                toasts.push("success", "Media imported", next.title);
+                toasts.push("success", t(settings.language, "app.importedToast"), next.title);
               }}
               onApplyImported={(next) => {
                 setInspection(next);
@@ -757,9 +761,9 @@ function App() {
         />
       </div>
 
-      <DropOverlay onDropPaths={(paths) => void handleDropPaths(paths)} />
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
-      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <DropOverlay language={settings.language} onDropPaths={(paths) => void handleDropPaths(paths)} />
+      <ToastStack language={settings.language} toasts={toasts.toasts} onDismiss={toasts.dismiss} />
+      <ShortcutsModal language={settings.language} open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }

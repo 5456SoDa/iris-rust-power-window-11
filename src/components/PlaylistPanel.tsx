@@ -226,7 +226,7 @@ export function PlaylistPanel({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <p className="truncate text-sm font-medium text-foreground">{item.title}</p>
-                      <Badge tone="neutral">{kindLabel(item.kind)}</Badge>
+                      <Badge tone="neutral">{kindLabel(item.kind, settings.language)}</Badge>
                       {isPlaying ? (
                         <Badge tone="success" dot>{t(settings.language, "playlist.active")}</Badge>
                       ) : null}
@@ -298,7 +298,7 @@ export function PlaylistPanel({
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-foreground">{item.title}</p>
-                    <p className="truncate text-xs text-muted-foreground">{kindLabel(item.kind)}</p>
+                    <p className="truncate text-xs text-muted-foreground">{kindLabel(item.kind, settings.language)}</p>
                   </div>
                   <Button
                     variant="ghost"
@@ -343,7 +343,7 @@ export function PlaylistPanel({
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-foreground">{item.title}</p>
-                      <p className="truncate text-xs text-muted-foreground">{kindLabel(item.kind)}</p>
+                      <p className="truncate text-xs text-muted-foreground">{kindLabel(item.kind, settings.language)}</p>
                     </div>
                   </button>
                   <Button

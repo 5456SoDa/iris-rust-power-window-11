@@ -16,7 +16,6 @@ import {
   IconRefresh,
   IconSliders,
   IconSun,
-  IrisMark,
 } from "./ui/Icons";
 
 interface SidebarProps {
@@ -132,14 +131,14 @@ export function Sidebar({
                 onSelectPage("library");
                 if (isMobileDrawer) onCloseMobile();
               }}
-              aria-label="Iris home"
+              aria-label={t(language, "nav.home")}
               className="flex items-center gap-2.5 rounded-[var(--radius-sm)] py-1 text-left transition-opacity hover:opacity-90"
             >
-              <IrisMark size={28} />
+              <img src="/icon-128.png" alt="" width={28} height={28} className="rounded-md" />
               {!compact ? (
                 <div className="min-w-0 leading-tight">
                   <span className="block text-sm font-semibold tracking-tight text-foreground">
-                    Iris
+                    Lumora
                   </span>
                   <span className="block text-xs text-muted-foreground">
                     {t(language, "nav.studio")}
@@ -151,7 +150,7 @@ export function Sidebar({
             {isMobileDrawer ? (
               <button
                 type="button"
-                aria-label="Close navigation"
+                aria-label={t(language, "nav.closeNav")}
                 onClick={onCloseMobile}
                 className="flex size-8 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground hover:bg-surface-2 hover:text-foreground"
               >
@@ -160,11 +159,11 @@ export function Sidebar({
             ) : !compact ? (
               <button
                 type="button"
-                aria-label="Collapse sidebar"
+                aria-label={t(language, "nav.collapse")}
                 aria-expanded={!collapsed}
                 onClick={onToggleCollapse}
                 className="hidden size-7 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground hover:bg-surface-2 hover:text-foreground md:flex"
-                title="Collapse sidebar"
+                title={t(language, "nav.collapse")}
               >
                 <IconChevronLeft size={15} />
               </button>
@@ -175,18 +174,18 @@ export function Sidebar({
             <div className="flex justify-center pt-2">
               <button
                 type="button"
-                aria-label="Expand sidebar"
+                aria-label={t(language, "nav.expand")}
                 aria-expanded={!collapsed}
                 onClick={onToggleCollapse}
                 className="flex size-8 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-                title="Expand sidebar"
+                title={t(language, "nav.expand")}
               >
                 <IconChevronRight size={15} />
               </button>
             </div>
           ) : null}
 
-          <nav aria-label="Main navigation" className="space-y-4 px-2.5 py-4">
+          <nav aria-label={t(language, "nav.mainNav")} className="space-y-4 px-2.5 py-4">
             {groups.map((group) => (
               <div key={group.label}>
                 {!compact ? (
@@ -307,8 +306,8 @@ export function Sidebar({
                     type="button"
                     onClick={onReconnect}
                     disabled={reconnecting}
-                    aria-label="Reconnect engine daemon"
-                    title="Ensure daemon connection"
+                    aria-label={t(language, "nav.reconnectAria")}
+                    title={t(language, "nav.ensureDaemon")}
                     className="inline-flex size-6 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground hover:bg-surface-2 hover:text-foreground disabled:opacity-45"
                   >
                     <IconRefresh size={13} className={reconnecting ? "animate-spin" : ""} />
@@ -370,7 +369,7 @@ export function Sidebar({
             ref={drawerRef}
             role="dialog"
             aria-modal="true"
-            aria-label="Navigation drawer"
+            aria-label={t(language, "nav.drawer")}
             className="glass-overlay relative z-10 w-64 max-w-[80vw] border-r shadow-xl"
           >
             {railBody(true)}

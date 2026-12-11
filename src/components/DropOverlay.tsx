@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { IconUpload } from "./ui/Icons";
+import { t, type Language } from "../i18n";
 
 interface DropOverlayProps {
+  language: Language;
   onDropPaths: (paths: string[]) => void;
 }
 
-export function DropOverlay({ onDropPaths }: DropOverlayProps) {
+export function DropOverlay({ language, onDropPaths }: DropOverlayProps) {
   const [hovering, setHovering] = useState(false);
 
   useEffect(() => {
@@ -49,10 +51,10 @@ export function DropOverlay({ onDropPaths }: DropOverlayProps) {
           <IconUpload size={22} />
         </div>
         <h2 className="mt-4 text-base font-semibold text-foreground">
-          Drop wallpaper to inspect
+          {t(language, "drop.title")}
         </h2>
         <p className="mt-1.5 text-sm text-muted-foreground">
-          Supports Wallpaper Engine packages, web/scene folders, videos, and images.
+          {t(language, "drop.hint")}
         </p>
       </div>
     </div>

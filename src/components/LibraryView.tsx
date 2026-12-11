@@ -9,6 +9,7 @@ import {
   listLibrary,
 } from "../api";
 import type { LibraryViewMode, SavedWallpaper } from "../settings";
+import { t, type Language } from "../i18n";
 import type { Inspection, LibraryEntry, WallpaperStatus } from "../types";
 import { isPlayableKind, kindLabel, wallpaperDisplayTitle } from "../types";
 import {
@@ -35,6 +36,7 @@ import {
 } from "./ui/Primitives";
 
 interface LibraryViewProps {
+  language: Language;
   selectedPath: string | null;
   initialPath: string;
   favorites: SavedWallpaper[];
@@ -53,13 +55,13 @@ interface LibraryViewProps {
 type KindFilter = "all" | "package" | "scene" | "video" | "image" | "favorites";
 type SortMode = "folders" | "name" | "kind";
 
-const FILTER_ORDER: { value: KindFilter; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "package", label: "Packages" },
-  { value: "scene", label: "Scenes" },
-  { value: "video", label: "Videos" },
-  { value: "image", label: "Images" },
-  { value: "favorites", label: "Favorites" },
+const FILTER_ORDER: { value: KindFilter; labelKey: string }[] = [
+  { value: "all", labelKey: "lib.filterAll" },
+  { value: "package", labelKey: "lib.filterPackages" },
+  { value: "scene", labelKey: "lib.filterScenes" },
+  { value: "video", labelKey: "lib.filterVideos" },
+  { value: "image", labelKey: "lib.filterImages" },
+  { value: "favorites", labelKey: "lib.filterFavorites" },
 ];
 
 function buildBreadcrumbs(path: string): { label: string; path: string }[] {
@@ -94,7 +96,7 @@ function buildBreadcrumbs(path: string): { label: string; path: string }[] {
  * decoder running in the background. A file that cannot be read falls back to
  * the plain type icon.
  */
-function VideoThumb({ path, name }: { path: string; name: string }) {
+function VideoThumb({ path, name, language }: { path: string; name: string; language: Language }) {
   const [failed, setFailed] = useState(false);
   const src = useMemo(() => {
     try {
@@ -108,7 +110,7 @@ function VideoThumb({ path, name }: { path: string; name: string }) {
     return (
       <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-muted-foreground">
         <IconKind kind="video" size={24} />
-        <span className="text-xs font-medium">Video</span>
+        <span className="text-xs font-medium">{t(language, "lib.video")}</span>
       </div>
     );
   }
@@ -139,13 +141,14 @@ function VideoThumb({ path, name }: { path: string; name: string }) {
       {/* A dark chip keeps the label readable on any frame, bright or dark. */}
       <span className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-white/25 bg-black/65 px-1.5 py-0.5 text-xs font-medium text-white shadow-sm">
         <IconPlay size={10} />
-        Video
+        {t(language, "lib.video")}
       </span>
     </>
   );
 }
 
 export function LibraryView({
+  language,
   selectedPath,
   initialPath,
   favorites,
@@ -304,7 +307,7 @@ export function LibraryView({
       const picked = await openFolderDialog({
         directory: true,
         multiple: false,
-        title: "Choose a wallpaper folder",
+        title: t(language, "lib.chooseFolder"),
         defaultPath: folder || undefined,
       });
       if (typeof picked !== "string" || !picked) return;
@@ -443,10 +446,10 @@ export function LibraryView({
           size="sm"
           disabled={loading}
           onClick={() => void browseFolder()}
-          title="Choose a folder in a file dialog"
+          title={t(language, "lib.browseTitle")}
         >
           <IconFolder size={15} />
-          <span>Browse</span>
+          <span>{t(language, "lib.browse")}</span>
         </Button>
         <Button
           variant="ghost"
@@ -457,11 +460,11 @@ export function LibraryView({
             setFilter("all");
             void openFolder(parentFolder);
           }}
-          title="Parent folder"
-          aria-label="Go to parent folder"
+          title={t(language, "lib.parentTitle")}
+          aria-label={t(language, "lib.parentLabel")}
         >
           <IconFolderUp size={15} />
-          <span className="hidden sm:inline">Up</span>
+          <span className="hidden sm:inline">{t(language, "lib.up")}</span>
         </Button>
         <Button
           variant="ghost"
@@ -476,25 +479,25 @@ export function LibraryView({
               setError(errorText(err));
             }
           }}
-          title="Jump to default wallpaper folder"
+          title={t(language, "lib.defaultTitle")}
         >
-          Default
+          {t(language, "lib.default")}
         </Button>
 
         {editingPath || breadcrumbs.length === 0 ? (
           <>
             <div className="relative min-w-[200px] flex-1">
               <input
-                aria-label="Library folder path"
+                aria-label={t(language, "lib.pathLabel")}
                 value={pathInput}
                 onChange={(event) => setPathInput(event.currentTarget.value)}
-                placeholder="/path/to/wallpapers"
+                placeholder={t(language, "lib.pathPlaceholder")}
                 spellCheck={false}
                 className="h-8 w-full rounded-[var(--radius-sm)] border border-border bg-input px-3 font-mono text-xs text-foreground"
               />
             </div>
             <Button type="submit" variant="secondary" size="sm" disabled={loading}>
-              Open
+              {t(language, "lib.open")}
             </Button>
             {breadcrumbs.length > 0 ? (
               <Button
@@ -505,13 +508,13 @@ export function LibraryView({
                   setEditingPath(false);
                 }}
               >
-                Cancel
+                {t(language, "lib.cancel")}
               </Button>
             ) : null}
           </>
         ) : (
           <div className="flex min-w-[200px] flex-1 items-center justify-between gap-2 overflow-hidden rounded-[var(--radius-sm)] border border-border bg-surface-2/50 px-2.5 py-1">
-            <nav aria-label="Folder breadcrumbs" className="flex min-w-0 items-center gap-1 overflow-x-auto">
+            <nav aria-label={t(language, "lib.breadcrumbs")} className="flex min-w-0 items-center gap-1 overflow-x-auto">
               {breadcrumbs.map((crumb, index) => {
                 const isLast = index === breadcrumbs.length - 1;
                 return (
@@ -546,7 +549,7 @@ export function LibraryView({
               }}
               className="shrink-0 rounded px-2 py-0.5 text-xs font-medium text-primary-ink hover:bg-primary-tint"
             >
-              Edit
+              {t(language, "lib.edit")}
             </button>
           </div>
         )}
@@ -555,8 +558,8 @@ export function LibraryView({
           variant="ghost"
           size="sm"
           disabled={loading}
-          aria-label="Reload folder"
-          title="Reload current folder"
+          aria-label={t(language, "lib.reload")}
+          title={t(language, "lib.reloadTitle")}
           onClick={() => void openFolder(folder)}
         >
           <IconRefresh size={14} className={loading ? "animate-spin" : ""} />
@@ -574,8 +577,8 @@ export function LibraryView({
             <input
               ref={searchInputRef}
               type="search"
-              aria-label="Filter items"
-              placeholder="Filter items... ( / )"
+              aria-label={t(language, "lib.filterLabel")}
+              placeholder={t(language, "lib.filterPlaceholder")}
               value={search}
               onChange={(event) => setSearch(event.currentTarget.value)}
               className="h-8 w-full rounded-[var(--radius-md)] border border-border bg-input pr-7 pl-8 text-xs text-foreground placeholder:text-muted-foreground"
@@ -583,7 +586,7 @@ export function LibraryView({
             {search ? (
               <button
                 type="button"
-                aria-label="Clear search filter"
+                aria-label={t(language, "lib.clearSearch")}
                 onClick={() => setSearch("")}
                 className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
               >
@@ -592,7 +595,7 @@ export function LibraryView({
             ) : null}
           </div>
 
-          <div role="group" aria-label="Filter by media type" className="flex flex-wrap gap-1">
+          <div role="group" aria-label={t(language, "lib.filterByType")} className="flex flex-wrap gap-1">
             {FILTER_ORDER.map((tab) => {
               const active = filter === tab.value;
               const count = counts[tab.value];
@@ -608,7 +611,7 @@ export function LibraryView({
                       : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
                   }`}
                 >
-                  <span>{tab.label}</span>
+                  <span>{t(language, tab.labelKey as import("../i18n").TranslationKey)}</span>
                   <span className="tabular-nums text-xs opacity-75">{count}</span>
                 </button>
               );
@@ -618,16 +621,16 @@ export function LibraryView({
 
         <div className="flex flex-wrap items-center gap-2">
           <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="sr-only">Sort order</span>
+            <span className="sr-only">{t(language, "lib.sortLabel")}</span>
             <select
-              aria-label="Sort library items"
+              aria-label={t(language, "lib.sortAria")}
               value={sortMode}
               onChange={(event) => setSortMode(event.currentTarget.value as SortMode)}
               className="h-8 rounded-[var(--radius-sm)] border border-border bg-input px-2 text-xs text-foreground"
             >
-              <option value="folders">Folders first</option>
-              <option value="name">Name (A–Z)</option>
-              <option value="kind">By type</option>
+              <option value="folders">{t(language, "lib.sortFolders")}</option>
+              <option value="name">{t(language, "lib.sortName")}</option>
+              <option value="kind">{t(language, "lib.sortKind")}</option>
             </select>
           </label>
 
@@ -641,17 +644,17 @@ export function LibraryView({
               }}
             >
               <IconSlideshow size={14} />
-              <span>{slideshowMode ? "Exit slideshow" : "Slideshow"}</span>
+              <span>{slideshowMode ? t(language, "lib.exitSlideshow") : t(language, "lib.slideshow")}</span>
             </Button>
           ) : null}
 
           <SegmentedControl
-            ariaLabel="Library layout"
+            ariaLabel={t(language, "lib.layout")}
             value={viewMode}
             onChange={onChangeViewMode}
             options={[
-              { value: "grid", label: "Grid", icon: <IconLibrary size={13} /> },
-              { value: "list", label: "List", icon: <IconList size={13} /> },
+              { value: "grid", label: t(language, "lib.grid"), icon: <IconLibrary size={13} /> },
+              { value: "list", label: t(language, "lib.list"), icon: <IconList size={13} /> },
             ]}
           />
         </div>
@@ -662,10 +665,10 @@ export function LibraryView({
         <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-primary/35 bg-primary-tint px-4 py-3">
           <div>
             <p className="text-sm font-semibold text-foreground">
-              Image slideshow builder
+              {t(language, "lib.slideTitle")}
             </p>
             <p className="text-xs text-muted-foreground">
-              Click images to include. Hold Shift to select a continuous range.
+              {t(language, "lib.slideHint")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -677,26 +680,26 @@ export function LibraryView({
                 setLastPickedPath(null);
               }}
             >
-              {allImagesPicked ? "Deselect all" : `Select all (${images.length})`}
+              {allImagesPicked ? t(language, "lib.deselectAll") : t(language, "lib.selectAll", { count: images.length })}
             </Button>
             <div className="flex items-center gap-1">
               <input
-                aria-label="Slideshow interval value"
+                aria-label={t(language, "lib.slideValue")}
                 inputMode="numeric"
                 value={slideInterval}
                 onChange={(event) => setSlideInterval(event.currentTarget.value)}
                 className="h-8 w-16 rounded-[var(--radius-sm)] border border-border bg-input px-2 text-center tabular-nums text-xs text-foreground"
               />
               <select
-                aria-label="Slideshow interval unit"
+                aria-label={t(language, "lib.slideUnit")}
                 value={slideUnit}
                 onChange={(event) =>
                   setSlideUnit(event.currentTarget.value === "seconds" ? "seconds" : "minutes")
                 }
                 className="h-8 rounded-[var(--radius-sm)] border border-border bg-input px-2 text-xs text-foreground"
               >
-                <option value="seconds">sec</option>
-                <option value="minutes">min</option>
+                <option value="seconds">{t(language, "lib.sec")}</option>
+                <option value="minutes">{t(language, "lib.min")}</option>
               </select>
             </div>
             <Button
@@ -707,7 +710,7 @@ export function LibraryView({
             >
               <IconPlay size={13} />
               <span>
-                {picked.length === 0 ? "Select images" : `Rotate ${picked.length} images`}
+                {picked.length === 0 ? t(language, "lib.selectImages") : t(language, "lib.rotateImages", { count: picked.length })}
               </span>
             </Button>
           </div>
@@ -716,11 +719,11 @@ export function LibraryView({
 
       {error && filter !== "favorites" ? (
         <ErrorBanner
-          title="Could not open folder"
+          title={t(language, "lib.couldNotOpen")}
           message={error}
           action={
             <Button size="sm" variant="secondary" onClick={() => void openFolder(folder)}>
-              Retry
+              {t(language, "lib.retry")}
             </Button>
           }
         />
@@ -747,17 +750,17 @@ export function LibraryView({
           icon={filter === "favorites" ? <IconStar size={20} /> : <IconFolder size={20} />}
           title={
             filter === "favorites"
-              ? "No favorites saved yet"
+              ? t(language, "lib.noFavorites")
               : entries.length === 0
-                ? "This folder is empty"
-                : "No matching wallpapers"
+                ? t(language, "lib.folderEmpty")
+                : t(language, "lib.noMatch")
           }
           description={
             filter === "favorites"
-              ? "Star any wallpaper from a library card or inspector to pin it here across folders."
+              ? t(language, "lib.noFavoritesHint")
               : entries.length === 0
-                ? "Drop packages, scene directories, videos, or images into this window, or navigate to a folder containing wallpapers."
-                : "Try clearing the search query or switching to a broader media filter."
+                ? t(language, "lib.folderEmptyHint")
+                : t(language, "lib.noMatchHint")
           }
           action={
             filter === "favorites" || entries.length > 0 ? (
@@ -769,7 +772,7 @@ export function LibraryView({
                   setFilter("all");
                 }}
               >
-                Show all items
+                {t(language, "lib.showAll")}
               </Button>
             ) : undefined
           }
@@ -815,18 +818,18 @@ export function LibraryView({
                       className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
                     />
                   ) : entry.kind === "video" ? (
-                    <VideoThumb path={entry.path} name={entry.name} />
+                    <VideoThumb path={entry.path} name={entry.name} language={language} />
                   ) : (
                     <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-muted-foreground">
                       <IconKind kind={entry.kind} size={24} />
-                      <span className="text-xs font-medium">{kindLabel(entry.kind)}</span>
+                      <span className="text-xs font-medium">{kindLabel(entry.kind, language)}</span>
                     </div>
                   )}
 
                   {isActive ? (
                     <span className="glass-chrome absolute top-2 left-2 inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-white/20 px-2 py-0.5 text-xs font-medium text-foreground">
                       <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
-                      Active
+                      {t(language, "lib.active")}
                     </span>
                   ) : null}
 
@@ -854,7 +857,7 @@ export function LibraryView({
                       {wallpaperDisplayTitle(entry.name)}
                     </button>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      {kindLabel(entry.kind)}
+                      {kindLabel(entry.kind, language)}
                     </p>
                   </div>
 
@@ -862,7 +865,7 @@ export function LibraryView({
                     <div className="flex shrink-0 items-center gap-1">
                       <button
                         type="button"
-                        aria-label={isFav ? `Unfavorite ${entry.name}` : `Favorite ${entry.name}`}
+                        aria-label={isFav ? t(language, "lib.unfavorite", { name: entry.name }) : t(language, "lib.favorite", { name: entry.name })}
                         aria-pressed={isFav}
                         onClick={() => onToggleFavorite(entry)}
                         className={`flex size-7 items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
@@ -875,10 +878,10 @@ export function LibraryView({
                       </button>
                       <button
                         type="button"
-                        aria-label={`Apply ${entry.name}`}
+                        aria-label={t(language, "lib.apply", { name: entry.name })}
                         disabled={applyPending}
                         onClick={() => onApplyEntry(entry)}
-                        title="Apply immediately"
+                        title={t(language, "lib.applyNow")}
                         className="flex size-7 items-center justify-center rounded-[var(--radius-sm)] bg-surface-2/80 text-foreground transition-colors hover:bg-primary hover:text-primary-foreground disabled:opacity-45"
                       >
                         <IconPlay size={12} />
@@ -895,10 +898,10 @@ export function LibraryView({
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-border bg-surface-2/60 text-xs font-medium text-muted-foreground">
-                <th className="px-4 py-2.5">Name</th>
-                <th className="px-3 py-2.5">Type</th>
-                <th className="px-3 py-2.5">Status</th>
-                <th className="px-4 py-2.5 text-right">Actions</th>
+                <th className="px-4 py-2.5">{t(language, "lib.nameCol")}</th>
+                <th className="px-3 py-2.5">{t(language, "lib.typeCol")}</th>
+                <th className="px-3 py-2.5">{t(language, "lib.statusCol")}</th>
+                <th className="px-4 py-2.5 text-right">{t(language, "lib.actionsCol")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -932,18 +935,18 @@ export function LibraryView({
                       </button>
                     </td>
                     <td className="px-3 py-2.5 text-xs text-muted-foreground">
-                      {kindLabel(entry.kind)}
+                      {kindLabel(entry.kind, language)}
                     </td>
                     <td className="px-3 py-2.5">
                       {isActive ? (
                         <Badge tone="success" dot>
-                          Active
+                          {t(language, "lib.active")}
                         </Badge>
                       ) : slideshowMode && pickedSet.has(entry.path) ? (
-                        <Badge tone="accent">Selected</Badge>
+                        <Badge tone="accent">{t(language, "lib.selected")}</Badge>
                       ) : (
                         <span className="text-xs text-muted-foreground">
-                          {playable ? "Ready" : "Folder"}
+                          {playable ? t(language, "lib.ready") : t(language, "lib.folderKind")}
                         </span>
                       )}
                     </td>
@@ -953,7 +956,7 @@ export function LibraryView({
                           <Button
                             size="sm"
                             variant="ghost"
-                            aria-label={isFav ? `Unfavorite ${entry.name}` : `Favorite ${entry.name}`}
+                            aria-label={isFav ? t(language, "lib.unfavorite", { name: entry.name }) : t(language, "lib.favorite", { name: entry.name })}
                             onClick={() => onToggleFavorite(entry)}
                           >
                             <IconStar size={14} filled={isFav} />
@@ -964,7 +967,7 @@ export function LibraryView({
                             disabled={applyPending}
                             onClick={() => onApplyEntry(entry)}
                           >
-                            Apply
+                            {t(language, "lib.applyBtn")}
                           </Button>
                         </div>
                       ) : (
@@ -973,7 +976,7 @@ export function LibraryView({
                           variant="ghost"
                           onClick={() => void selectEntry(entry)}
                         >
-                          Open
+                          {t(language, "lib.open")}
                         </Button>
                       )}
                     </td>

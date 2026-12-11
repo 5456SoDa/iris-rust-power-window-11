@@ -113,7 +113,7 @@ window would be an ordinary window on top of the desktop.
 
 ## 5. Run
 
-Launch **Iris** from the app grid, or run `iris`. The manager starts
+Launch **Lumora** from the app grid, or run `iris`. The manager starts
 `iris-daemon` when the socket is down, restores the last wallpaper, and shows
 the tray icon. Closing the window hides it; **Quit Manager** in the tray exits
 the manager and leaves the engine running; **Stop Wallpaper** clears the

@@ -2,24 +2,26 @@ import { useEffect, useRef } from "react";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import { IconClose, IconKeyboard } from "./ui/Icons";
 import { Button } from "./ui/Primitives";
+import { t, type Language, type TranslationKey } from "../i18n";
 
 interface ShortcutsModalProps {
+  language: Language;
   open: boolean;
   onClose: () => void;
 }
 
-const shortcuts = [
-  { keys: ["Ctrl / Cmd", "1–5"], action: "Switch between Library, Displays, Playlist, Import URL, and Settings" },
-  { keys: ["Ctrl / Cmd", "Enter"], action: "Apply inspected wallpaper to selected display target" },
-  { keys: ["Ctrl / Cmd", "Right"], action: "Advance to next wallpaper in playlist" },
-  { keys: ["Space"], action: "Pause or resume selected display target" },
-  { keys: ["/"], action: "Focus library search filter" },
-  { keys: ["Shift", "Click"], action: "Select range of images in slideshow builder" },
-  { keys: ["?"], action: "Open or close keyboard shortcuts reference" },
-  { keys: ["Esc"], action: "Close open dialogs or clear slideshow mode" },
+const shortcuts: { keys: string[]; actionKey: TranslationKey }[] = [
+  { keys: ["Ctrl / Cmd", "1-5"], actionKey: "sc.a1" },
+  { keys: ["Ctrl / Cmd", "Enter"], actionKey: "sc.a2" },
+  { keys: ["Ctrl / Cmd", "Right"], actionKey: "sc.a3" },
+  { keys: ["Space"], actionKey: "sc.a4" },
+  { keys: ["/"], actionKey: "sc.a5" },
+  { keys: ["Shift", "Click"], actionKey: "sc.a6" },
+  { keys: ["?"], actionKey: "sc.a7" },
+  { keys: ["Esc"], actionKey: "sc.a8" },
 ];
 
-export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
+export function ShortcutsModal({ language, open, onClose }: ShortcutsModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   useFocusTrap(dialogRef, open);
 
@@ -47,12 +49,12 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
           <div className="flex items-center gap-2.5">
             <IconKeyboard size={18} className="text-primary-ink" />
             <h2 id="shortcuts-title" className="text-base font-semibold text-foreground">
-              Keyboard shortcuts
+              {t(language, "sc.title")}
             </h2>
           </div>
           <button
             type="button"
-            aria-label="Close shortcuts"
+            aria-label={t(language, "sc.close")}
             onClick={onClose}
             className="flex size-8 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground hover:bg-surface-2 hover:text-foreground"
           >
@@ -62,10 +64,10 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
         <div className="divide-y divide-border px-5 py-2">
           {shortcuts.map((row) => (
             <div
-              key={row.action}
+              key={row.actionKey}
               className="flex items-center justify-between gap-4 py-3 text-sm"
             >
-              <span className="text-foreground/90">{row.action}</span>
+              <span className="text-foreground/90">{t(language, row.actionKey)}</span>
               <div className="flex shrink-0 items-center gap-1">
                 {row.keys.map((key) => (
                   <kbd
@@ -81,7 +83,7 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
         </div>
         <div className="flex justify-end border-t border-border px-5 py-3">
           <Button variant="secondary" size="sm" onClick={onClose}>
-            Done
+            {t(language, "sc.done")}
           </Button>
         </div>
       </div>

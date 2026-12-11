@@ -105,8 +105,8 @@ export function NowPlayingBar({
           variant="ghost"
           size="sm"
           onClick={onToggleMute}
-          aria-label={settings.muted ? "Unmute playback default" : "Mute playback default"}
-          title={settings.muted ? "Audio muted" : `Volume ${Math.round(settings.volume * 100)}%`}
+          aria-label={settings.muted ? t(settings.language, "now.unmuteDefault") : t(settings.language, "now.muteDefault")}
+          title={settings.muted ? t(settings.language, "now.audioMuted") : t(settings.language, "now.volumePct", { pct: Math.round(settings.volume * 100) })}
         >
           <IconVolume size={15} muted={settings.muted} />
           <span className="hidden sm:inline">{settings.muted ? t(settings.language, "now.muted") : t(settings.language, "now.audio")}</span>
@@ -118,7 +118,7 @@ export function NowPlayingBar({
             size="sm"
             disabled={pending}
             onClick={onNext}
-            title="Play next in playlist (Ctrl/Cmd + Right)"
+            title={t(settings.language, "now.nextTitle")}
           >
             <IconSkipNext size={14} />
             <span>{t(settings.language, "now.next")}</span>

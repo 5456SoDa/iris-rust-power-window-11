@@ -32,17 +32,17 @@ interface SettingsPanelProps {
   onStopDaemon: () => Promise<void>;
 }
 
-const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
+const THEME_OPTIONS: { value: ThemeMode; labelKey: string }[] = [
+  { value: "system", labelKey: "settings.themeSystem" },
+  { value: "light", labelKey: "settings.themeLight" },
+  { value: "dark", labelKey: "settings.themeDark" },
 ];
 
-const SCALE_OPTIONS: { value: ScaleMode; label: string }[] = [
-  { value: "fill", label: "Fill" },
-  { value: "fit", label: "Fit" },
-  { value: "stretch", label: "Stretch" },
-  { value: "center", label: "Center" },
+const SCALE_OPTIONS: { value: ScaleMode; labelKey: string }[] = [
+  { value: "fill", labelKey: "scale.fill" },
+  { value: "fit", labelKey: "scale.fit" },
+  { value: "stretch", labelKey: "scale.stretch" },
+  { value: "center", labelKey: "scale.center" },
 ];
 
 const RENDER_SCALE_PRESETS = [
@@ -51,14 +51,14 @@ const RENDER_SCALE_PRESETS = [
   { label: "50%", value: 0.5 },
 ];
 
-const GPU_OPTIONS: { value: ManagerSettings["gpuPreference"]; label: string }[] = [
-  { value: "auto", label: "Auto" },
-  { value: "discrete", label: "Discrete" },
-  { value: "integrated", label: "Integrated" },
+const GPU_OPTIONS: { value: ManagerSettings["gpuPreference"]; labelKey: string }[] = [
+  { value: "auto", labelKey: "settings.gpuAuto" },
+  { value: "discrete", labelKey: "settings.gpuDiscrete" },
+  { value: "integrated", labelKey: "settings.gpuIntegrated" },
 ];
 
 const FPS_PRESETS = [
-  { label: "Uncapped", value: "" },
+  { labelKey: "settings.uncapped", value: "" },
   { label: "30", value: "30" },
   { label: "60", value: "60" },
   { label: "120", value: "120" },
@@ -69,7 +69,7 @@ const BATTERY_PRESETS = [
   { label: "15 fps", value: "15" },
   { label: "24 fps", value: "24" },
   { label: "30 fps", value: "30" },
-  { label: "Same", value: "" },
+  { labelKey: "settings.same", value: "" },
 ];
 
 const LANGUAGE_OPTIONS: { value: Language; label: string }[] = [
@@ -133,11 +133,11 @@ export function SettingsPanel({
       setAutostartState(next);
       onNotify(
         "success",
-        next ? "Engine starts at sign-in" : "Sign-in start turned off",
-        next ? "The last wallpaper returns after you log in." : undefined,
+        next ? t(settings.language, "settings.autoOn") : t(settings.language, "settings.autoOff"),
+        next ? t(settings.language, "settings.autoOnHint") : undefined,
       );
     } catch (err) {
-      onNotify("error", "Could not change sign-in start", errorText(err));
+      onNotify("error", t(settings.language, "settings.autoChangeFailed"), errorText(err));
     } finally {
       setAutostartBusy(false);
     }
@@ -151,15 +151,15 @@ export function SettingsPanel({
       setExtStatus(status);
       onNotify(
         "success",
-        "GNOME Shell extension updated",
+        t(settings.language, "settings.extUpdated"),
         status.needs_relogin
-          ? "Log out and back in so GNOME loads the updated extension."
-          : `Extension state: ${status.state}`,
+          ? t(settings.language, "settings.extReloginHint")
+          : t(settings.language, "settings.extState", { state: status.state }),
       );
     } catch (err) {
       const msg = errorText(err);
       setExtError(msg);
-      onNotify("error", "Extension installation failed", msg);
+      onNotify("error", t(settings.language, "settings.extInstallFailed"), msg);
     } finally {
       setExtBusy(false);
     }
@@ -175,14 +175,14 @@ export function SettingsPanel({
       <section className="glass-panel rounded-[var(--radius-lg)] border p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-foreground">Appearance & Workspace</h2>
+            <h2 className="text-base font-semibold text-foreground">{t(settings.language, "settings.appearance")}</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Visual polarity and default local folder opened at launch.
+              {t(settings.language, "settings.appearanceHint")}
             </p>
           </div>
           <SegmentedControl
-            ariaLabel="Color theme"
-            options={THEME_OPTIONS}
+            ariaLabel={t(settings.language, "settings.themeLabel")}
+            options={THEME_OPTIONS.map((o) => ({ value: o.value, label: t(settings.language, o.labelKey as never) }))}
             value={settings.theme}
             onChange={(theme) => patch({ theme })}
           />
@@ -210,7 +210,7 @@ export function SettingsPanel({
             <div>
               <p className="text-xs font-medium text-muted-foreground">{t(settings.language, "settings.accent")}</p>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Applies to buttons, highlights and active items across the app.
+                {t(settings.language, "settings.accentHint")}
               </p>
             </div>
             <div className="flex items-center gap-1.5">
@@ -236,16 +236,16 @@ export function SettingsPanel({
               })}
               <label
                 className="flex h-7 cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-1/70 px-2 text-xs text-muted-foreground hover:text-foreground"
-                title="Pick any colour"
+                title={t(settings.language, "settings.pickColour")}
               >
                 <input
                   type="color"
-                  aria-label="Custom accent colour"
+                  aria-label={t(settings.language, "settings.customAccent")}
                   value={isHexColour(settings.accentColor) ? settings.accentColor : "#4c3fe0"}
                   onChange={(event) => patch({ accentColor: event.currentTarget.value })}
                   className="size-4 cursor-pointer border-0 bg-transparent p-0"
                 />
-                Custom
+                {t(settings.language, "settings.custom")}
               </label>
             </div>
           </div>
@@ -253,13 +253,13 @@ export function SettingsPanel({
 
         <div className="mt-5 border-t border-border pt-4">
           <label htmlFor="settings-library-path" className="block text-xs font-medium text-muted-foreground">
-            Default library directory
+            {t(settings.language, "settings.libraryDir")}
           </label>
           <div className="mt-1.5 flex flex-wrap gap-2">
             <input
               id="settings-library-path"
               value={pathDraft}
-              placeholder="Leave empty for system default wallpaper folder"
+              placeholder={t(settings.language, "settings.libraryPlaceholder")}
               onChange={(event) => setPathDraft(event.currentTarget.value)}
               spellCheck={false}
               className="h-9 min-w-[240px] flex-1 rounded-[var(--radius-sm)] border border-border bg-input px-3 font-mono text-xs text-foreground"
@@ -272,30 +272,30 @@ export function SettingsPanel({
                   const picked = await openFolderDialog({
                     directory: true,
                     multiple: false,
-                    title: "Choose a wallpaper folder",
+                    title: t(settings.language, "settings.chooseFolder"),
                     defaultPath: settings.libraryPath || undefined,
                   });
                   if (typeof picked !== "string" || !picked) return;
                   setPathDraft(picked);
                   patch({ libraryPath: picked });
-                  onNotify("success", "Library folder saved", picked);
+                  onNotify("success", t(settings.language, "settings.librarySaved"), picked);
                 } catch (err) {
-                  onNotify("error", "Could not open the folder picker", errorText(err));
+                  onNotify("error", t(settings.language, "settings.folderPickerFailed"), errorText(err));
                 }
               }}
             >
               <IconFolder size={14} />
-              <span>Browse</span>
+              <span>{t(settings.language, "settings.browse")}</span>
             </Button>
             <Button
               variant="secondary"
               size="md"
               onClick={() => {
                 patch({ libraryPath: pathDraft.trim() });
-                onNotify("success", "Default library folder saved");
+                onNotify("success", t(settings.language, "settings.folderSaved"));
               }}
             >
-              Save path
+              {t(settings.language, "settings.savePath")}
             </Button>
             <Button
               variant="outline"
@@ -305,13 +305,13 @@ export function SettingsPanel({
                   const def = await defaultLibraryPath();
                   setPathDraft(def);
                   patch({ libraryPath: def });
-                  onNotify("info", "Restored system library folder", def);
+                  onNotify("info", t(settings.language, "settings.defaultRestored"), def);
                 } catch (err) {
-                  onNotify("error", "Could not query default folder", errorText(err));
+                  onNotify("error", t(settings.language, "settings.defaultQueryFailed"), errorText(err));
                 }
               }}
             >
-              Detect default
+              {t(settings.language, "settings.detectDefault")}
             </Button>
           </div>
         </div>
@@ -320,18 +320,18 @@ export function SettingsPanel({
       {/* Playback & Audio Defaults */}
       <section className="glass-panel space-y-5 rounded-[var(--radius-lg)] border p-6">
         <div>
-          <h2 className="text-base font-semibold text-foreground">Playback defaults</h2>
+          <h2 className="text-base font-semibold text-foreground">{t(settings.language, "settings.playbackTitle")}</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Applied whenever a wallpaper is sent to the compositor daemon.
+            {t(settings.language, "settings.playbackHint")}
           </p>
         </div>
 
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
-            <p className="mb-1.5 text-xs font-medium text-muted-foreground">Default scaling</p>
+            <p className="mb-1.5 text-xs font-medium text-muted-foreground">{t(settings.language, "settings.defaultScaling")}</p>
             <SegmentedControl
-              ariaLabel="Default scale mode"
-              options={SCALE_OPTIONS}
+              ariaLabel={t(settings.language, "settings.scaleAria")}
+              options={SCALE_OPTIONS.map((o) => ({ value: o.value, label: t(settings.language, o.labelKey as never) }))}
               value={settings.scale}
               onChange={(scale) => patch({ scale })}
               size="md"
@@ -340,14 +340,14 @@ export function SettingsPanel({
 
           <div>
             <div className="mb-1.5 flex items-center justify-between text-xs">
-              <span className="font-medium text-muted-foreground">Playback rate</span>
+              <span className="font-medium text-muted-foreground">{t(settings.language, "settings.rateLabel")}</span>
               <span className="tabular-nums font-mono font-medium text-foreground">
                 {settings.rate}×
               </span>
             </div>
             <input
               type="range"
-              aria-label="Default playback speed"
+              aria-label={t(settings.language, "settings.rateAria")}
               min={0.25}
               max={2}
               step={0.25}
@@ -359,14 +359,14 @@ export function SettingsPanel({
 
           <div>
             <div className="mb-1.5 flex items-center justify-between text-xs">
-              <span className="font-medium text-muted-foreground">Master volume</span>
+              <span className="font-medium text-muted-foreground">{t(settings.language, "settings.volumeLabel")}</span>
               <span className="tabular-nums font-mono font-medium text-foreground">
-                {settings.muted ? "Muted" : `${Math.round(settings.volume * 100)}%`}
+                {settings.muted ? t(settings.language, "settings.muted") : `${Math.round(settings.volume * 100)}%`}
               </span>
             </div>
             <input
               type="range"
-              aria-label="Default audio volume"
+              aria-label={t(settings.language, "settings.volumeAria")}
               min={0}
               max={1}
               step={0.05}
@@ -380,20 +380,20 @@ export function SettingsPanel({
 
         <div className="divide-y divide-border border-t border-border pt-2">
           <Switch
-            label="Loop videos and animations"
-            description="Restart media automatically when playback reaches the end"
+            label={t(settings.language, "settings.loop")}
+            description={t(settings.language, "settings.loopHint")}
             checked={settings.looping}
             onChange={(looping) => patch({ looping })}
           />
           <Switch
-            label="Mute wallpaper audio"
-            description="Silence embedded video or scene audio tracks"
+            label={t(settings.language, "settings.mute")}
+            description={t(settings.language, "settings.muteHint")}
             checked={settings.muted}
             onChange={(muted) => patch({ muted })}
           />
           <Switch
-            label="Audio reactive spectrum (FFT)"
-            description="Stream live system audio frequency bands to supported scenes"
+            label={t(settings.language, "settings.audioReactive")}
+            description={t(settings.language, "settings.audioReactiveHint")}
             checked={settings.audioReactive}
             onChange={(audioReactive) => patch({ audioReactive })}
           />
@@ -403,15 +403,15 @@ export function SettingsPanel({
       {/* Performance & Power Guardrails */}
       <section className="glass-panel space-y-5 rounded-[var(--radius-lg)] border p-6">
         <div>
-          <h2 className="text-base font-semibold text-foreground">Performance & power policy</h2>
+          <h2 className="text-base font-semibold text-foreground">{t(settings.language, "settings.performanceTitle")}</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Control GPU frame pacing and automatic suspension during fullscreen or gaming sessions.
+            {t(settings.language, "settings.performanceHint")}
           </p>
         </div>
 
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
-            <span className="block text-xs font-medium text-muted-foreground">Render scale</span>
+            <span className="block text-xs font-medium text-muted-foreground">{t(settings.language, "settings.renderScale")}</span>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               {RENDER_SCALE_PRESETS.map((preset) => (
                 <button
@@ -429,21 +429,21 @@ export function SettingsPanel({
               ))}
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              Render scale: the window covers the screen, the picture renders smaller.
+              {t(settings.language, "settings.renderScaleHint")}
             </p>
           </div>
           <div>
-            <span className="block text-xs font-medium text-muted-foreground">GPU</span>
+            <span className="block text-xs font-medium text-muted-foreground">{t(settings.language, "settings.gpu")}</span>
             <div className="mt-1.5">
               <SegmentedControl
-                ariaLabel="GPU preference"
-                options={GPU_OPTIONS}
+                ariaLabel={t(settings.language, "settings.gpuAria")}
+                options={GPU_OPTIONS.map((o) => ({ value: o.value, label: t(settings.language, o.labelKey as never) }))}
                 value={settings.gpuPreference}
                 onChange={(gpuPreference) => patch({ gpuPreference })}
               />
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              Applies when the daemon opens its device. Auto prefers the discrete GPU.
+              {t(settings.language, "settings.gpuHint")}
             </p>
           </div>
         </div>
@@ -451,14 +451,14 @@ export function SettingsPanel({
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
             <label htmlFor="settings-fps-cap" className="block text-xs font-medium text-muted-foreground">
-              Frame rate cap (1–1000 or empty for uncapped)
+              {t(settings.language, "settings.fpsCapLabel")}
             </label>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               <input
                 id="settings-fps-cap"
                 inputMode="numeric"
                 value={settings.fpsCap}
-                placeholder="Uncapped"
+                placeholder={t(settings.language, "settings.uncapped")}
                 onChange={(event) => patch({ fpsCap: event.currentTarget.value })}
                 className="h-8 w-24 rounded-[var(--radius-sm)] border border-border bg-input px-2.5 tabular-nums font-mono text-xs text-foreground"
               />
@@ -488,7 +488,7 @@ export function SettingsPanel({
                 id="settings-battery-fps"
                 inputMode="numeric"
                 value={settings.batteryFps}
-                placeholder="Same"
+                placeholder={t(settings.language, "settings.same")}
                 onChange={(event) => patch({ batteryFps: event.currentTarget.value })}
                 className="h-8 w-24 rounded-[var(--radius-sm)] border border-border bg-input px-2.5 tabular-nums font-mono text-xs text-foreground"
               />
@@ -540,8 +540,7 @@ export function SettingsPanel({
               {t(settings.language, "settings.gnome")}
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Required on GNOME Wayland to anchor Iris wallpapers cleanly behind desktop icons and
-              workspaces.
+              {t(settings.language, "settings.gnomeHint")}
             </p>
           </div>
           {extStatus ? (
@@ -557,7 +556,7 @@ export function SettingsPanel({
               }
               dot={extStatus.gnome}
             >
-              {extStatus.gnome ? extStatus.state : "Not running GNOME"}
+              {extStatus.gnome ? extStatus.state : t(settings.language, "settings.extNotGnome")}
             </Badge>
           ) : null}
         </div>
@@ -568,27 +567,27 @@ export function SettingsPanel({
           <div className="space-y-3 rounded-[var(--radius-md)] border border-border bg-surface-2/60 p-4 text-xs">
             <div className="grid gap-2 sm:grid-cols-3">
               <div>
-                <span className="text-muted-foreground">Installed version</span>
+                <span className="text-muted-foreground">{t(settings.language, "settings.extInstalled")}</span>
                 <p className="mt-0.5 tabular-nums font-mono font-medium text-foreground">
                   {extStatus.installed_version !== null
                     ? `v${extStatus.installed_version}`
-                    : "Not installed"}
+                    : t(settings.language, "settings.extNotInstalled")}
                 </p>
               </div>
               <div>
-                <span className="text-muted-foreground">Bundled version</span>
+                <span className="text-muted-foreground">{t(settings.language, "settings.extBundled")}</span>
                 <p className="mt-0.5 tabular-nums font-mono font-medium text-foreground">
                   v{extStatus.bundled_version}
                 </p>
               </div>
               <div>
-                <span className="text-muted-foreground">Status</span>
+                <span className="text-muted-foreground">{t(settings.language, "settings.extStatus")}</span>
                 <p className="mt-0.5 font-medium text-foreground">
                   {extStatus.needs_relogin
-                    ? "Re-login required to activate"
+                    ? t(settings.language, "settings.extRelogin")
                     : extStatus.installed
                       ? extStatus.state
-                      : "Missing"}
+                      : t(settings.language, "settings.extMissing")}
                 </p>
               </div>
             </div>
@@ -601,7 +600,7 @@ export function SettingsPanel({
             ) : null}
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground">Checking extension status...</p>
+          <p className="text-xs text-muted-foreground">{t(settings.language, "settings.extChecking")}</p>
         )}
 
         <div className="flex flex-wrap items-center gap-2">
@@ -614,10 +613,10 @@ export function SettingsPanel({
             <IconCheckCircle size={14} />
             <span>
               {extBusy
-                ? "Installing..."
+                ? t(settings.language, "settings.extInstalling")
                 : extStatus?.installed
-                  ? "Reinstall / Update extension"
-                  : "Install GNOME extension"}
+                  ? t(settings.language, "settings.extReinstall")
+                  : t(settings.language, "settings.extInstall")}
             </span>
           </Button>
           <Button
@@ -627,7 +626,7 @@ export function SettingsPanel({
             onClick={() => void refreshExtension()}
           >
             <IconRefresh size={13} />
-            <span>Refresh status</span>
+            <span>{t(settings.language, "settings.extRefresh")}</span>
           </Button>
         </div>
       </section>
@@ -644,8 +643,8 @@ export function SettingsPanel({
             label={t(settings.language, "settings.autostartOn")}
             description={
               autostart
-                ? "Listed in your sign-in entries. The last wallpaper returns a few seconds after you sign in."
-                : "Off: no wallpaper starts by itself when you sign in."
+                ? t(settings.language, "settings.autoListed")
+                : t(settings.language, "settings.autoOffHint")
             }
             checked={autostart}
             disabled={autostartBusy}
@@ -675,7 +674,7 @@ export function SettingsPanel({
                     const dir = await daemonLogDir();
                     await openPath(dir);
                   } catch (err) {
-                    onNotify("error", "Could not open the log folder", errorText(err));
+                    onNotify("error", t(settings.language, "settings.logsOpenFailed"), errorText(err));
                   }
                 })();
               }}
@@ -722,7 +721,7 @@ export function SettingsPanel({
               recent: settings.recent,
               playlist: settings.playlist,
             });
-            onNotify("info", "Preferences reset to studio defaults");
+            onNotify("info", t(settings.language, "settings.resetDone"));
           }}
         >{t(settings.language, "settings.resetButton")}</Button>
       </div>

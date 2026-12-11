@@ -1,7 +1,9 @@
 import type { ToastItem } from "../hooks/useToasts";
 import { IconAlert, IconCheckCircle, IconClose } from "./ui/Icons";
+import { t, type Language } from "../i18n";
 
 interface ToastStackProps {
+  language: Language;
   toasts: ToastItem[];
   onDismiss: (id: number) => void;
 }
@@ -26,13 +28,13 @@ function toneIcon(tone: ToastItem["tone"]) {
   return <IconCheckCircle size={16} className="mt-0.5 shrink-0 text-primary-ink" />;
 }
 
-export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
+export function ToastStack({ language, toasts, onDismiss }: ToastStackProps) {
   if (toasts.length === 0) return null;
 
   return (
     <div
       aria-live="polite"
-      aria-label="Notifications"
+      aria-label={t(language, "toast.notifications")}
       className="pointer-events-none fixed right-4 bottom-16 z-50 flex w-88 max-w-[calc(100vw-2rem)] flex-col gap-2"
     >
       {toasts.map((toast) => (
@@ -52,7 +54,7 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
           </div>
           <button
             type="button"
-            aria-label={`Dismiss ${toast.title}`}
+            aria-label={t(language, "toast.dismiss", { title: toast.title })}
             onClick={() => onDismiss(toast.id)}
             className="flex size-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground hover:bg-surface-2 hover:text-foreground"
           >

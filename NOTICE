@@ -1,4 +1,4 @@
-Iris
+Lumora
 Copyright 2026 Ayoub Zulfiqar
 
 This product is licensed under the Apache License, Version 2.0.
@@ -16,7 +16,7 @@ limitations under the License.
 Third-party components
 ----------------------
 
-Iris links libraries that remain under their own licenses. Rust crates are
+Lumora links libraries that remain under their own licenses. Rust crates are
 recorded in Cargo.lock. JavaScript packages are recorded in bun.lock.
-Those notices are informational and do not change the license of Iris
+Those notices are informational and do not change the license of Lumora
 source files.

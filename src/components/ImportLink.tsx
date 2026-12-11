@@ -4,13 +4,15 @@ import type { Inspection } from "../types";
 import { formatBytes, kindLabel } from "../types";
 import { IconCheckCircle, IconKind, IconLink, IconPlay } from "./ui/Icons";
 import { Badge, Button, ErrorBanner } from "./ui/Primitives";
+import { t, type Language } from "../i18n";
 
 interface ImportLinkProps {
+  language: Language;
   onImported: (inspection: Inspection) => void;
   onApplyImported: (inspection: Inspection) => void;
 }
 
-export function ImportLink({ onImported, onApplyImported }: ImportLinkProps) {
+export function ImportLink({ language, onImported, onApplyImported }: ImportLinkProps) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -22,22 +24,22 @@ export function ImportLink({ onImported, onApplyImported }: ImportLinkProps) {
     try {
       const parsed = new URL(trimmed);
       if (parsed.protocol !== "https:") {
-        return "Only https:// URLs are accepted for security.";
+        return t(language, "imp.warnHttps");
       }
       if (parsed.username || parsed.password) {
-        return "URLs with embedded credentials are rejected.";
+        return t(language, "imp.warnCreds");
       }
       return null;
     } catch {
-      return "Enter a complete URL starting with https://";
+      return t(language, "imp.warnComplete");
     }
-  }, [url]);
+  }, [url, language]);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     const trimmed = url.trim();
     if (!trimmed) {
-      setError("Paste a direct image or video URL.");
+      setError(t(language, "imp.paste"));
       return;
     }
     if (clientWarning) {
@@ -66,20 +68,16 @@ export function ImportLink({ onImported, onApplyImported }: ImportLinkProps) {
         className="glass-panel space-y-4 rounded-[var(--radius-lg)] border p-6"
       >
         <div>
-          <h2 className="text-base font-semibold text-foreground">Download direct media URL</h2>
+          <h2 className="text-base font-semibold text-foreground">{t(language, "imp.title")}</h2>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            Downloads direct <span className="font-mono">.mp4</span>,{" "}
-            <span className="font-mono">.webm</span>, <span className="font-mono">.mov</span>,{" "}
-            <span className="font-mono">.mkv</span>, <span className="font-mono">.png</span>,{" "}
-            <span className="font-mono">.jpg</span>, <span className="font-mono">.gif</span>, or{" "}
-            <span className="font-mono">.bmp</span> files into{" "}
-            <span className="font-mono">Wallpaper/Imports</span>.
+            {t(language, "imp.hint")}{" "}
+            <span className="font-mono">{t(language, "imp.folder")}</span>.
           </p>
         </div>
 
         <div>
           <label htmlFor="import-media-url" className="block text-xs font-medium text-muted-foreground">
-            Direct HTTPS file address
+            {t(language, "imp.label")}
           </label>
           <div className="mt-1.5 flex flex-wrap gap-2">
             <div className="relative min-w-[240px] flex-1">
@@ -91,7 +89,7 @@ export function ImportLink({ onImported, onApplyImported }: ImportLinkProps) {
                 id="import-media-url"
                 type="url"
                 value={url}
-                placeholder="https://example.com/loop.mp4"
+                placeholder={t(language, "imp.placeholder")}
                 onChange={(event) => {
                   setUrl(event.currentTarget.value);
                   if (error) setError(null);
@@ -101,7 +99,7 @@ export function ImportLink({ onImported, onApplyImported }: ImportLinkProps) {
               />
             </div>
             <Button type="submit" variant="primary" size="lg" disabled={busy}>
-              {busy ? "Downloading..." : "Download"}
+              {busy ? t(language, "imp.downloading") : t(language, "imp.download")}
             </Button>
           </div>
           {clientWarning && url.trim().length > 0 ? (
@@ -109,7 +107,7 @@ export function ImportLink({ onImported, onApplyImported }: ImportLinkProps) {
           ) : null}
         </div>
 
-        {error ? <ErrorBanner title="Download failed" message={error} /> : null}
+        {error ? <ErrorBanner title={t(language, "imp.failedTitle")} message={error} /> : null}
       </form>
 
       {result ? (
@@ -117,7 +115,7 @@ export function ImportLink({ onImported, onApplyImported }: ImportLinkProps) {
           <div className="flex items-center justify-between gap-3 border-b border-border bg-success-tint px-5 py-3">
             <span className="flex items-center gap-2 text-sm font-semibold text-success">
               <IconCheckCircle size={16} />
-              Saved to local library
+              {t(language, "imp.saved")}
             </span>
             <span className="tabular-nums font-mono text-xs text-foreground">
               {formatBytes(result.bytes)}
@@ -137,7 +135,7 @@ export function ImportLink({ onImported, onApplyImported }: ImportLinkProps) {
             </div>
             <div className="flex min-w-0 flex-col justify-between gap-3">
               <div>
-                <Badge tone="accent">{kindLabel(result.inspection.kind)}</Badge>
+                <Badge tone="accent">{kindLabel(result.inspection.kind, language)}</Badge>
                 <h3 className="mt-2 truncate text-base font-semibold text-foreground">
                   {result.inspection.title}
                 </h3>
@@ -152,7 +150,7 @@ export function ImportLink({ onImported, onApplyImported }: ImportLinkProps) {
                   onClick={() => onApplyImported(result.inspection)}
                 >
                   <IconPlay size={13} />
-                  <span>Apply now</span>
+                  <span>{t(language, "imp.applyNow")}</span>
                 </Button>
               </div>
             </div>
@@ -161,11 +159,11 @@ export function ImportLink({ onImported, onApplyImported }: ImportLinkProps) {
       ) : null}
 
       <section className="glass-panel rounded-[var(--radius-lg)] border p-5 text-xs text-muted-foreground">
-        <h3 className="text-sm font-semibold text-foreground">Download requirements</h3>
+        <h3 className="text-sm font-semibold text-foreground">{t(language, "imp.requirements")}</h3>
         <ul className="mt-2.5 list-disc space-y-1.5 pl-4 leading-relaxed">
-          <li>Only HTTPS direct file URLs up to 512 MB are allowed; redirects are checked per hop.</li>
-          <li>HTML web pages or gallery pages cannot be scraped automatically; paste the direct file URL.</li>
-          <li>Loopback, link-local, private-network hosts, and URLs with embedded credentials are blocked.</li>
+          <li>{t(language, "imp.req1")}</li>
+          <li>{t(language, "imp.req2")}</li>
+          <li>{t(language, "imp.req3")}</li>
         </ul>
       </section>
     </div>

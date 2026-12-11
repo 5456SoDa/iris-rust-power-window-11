@@ -1,4 +1,4 @@
-//! Iris manager. This process is the tray UI and the IPC client.
+//! Lumora manager. This process is the tray UI and the IPC client.
 //! Wayland and the GPU stay in `iris-daemon`.
 
 mod client;
@@ -62,7 +62,7 @@ pub fn run() {
     let app = match app {
         Ok(app) => app,
         Err(err) => {
-            eprintln!("iris: {err}");
+            eprintln!("lumora: {err}");
             std::process::exit(1);
         }
     };
@@ -93,7 +93,7 @@ fn install_tray(
     client: DaemonClient,
     quitting: Arc<AtomicBool>,
 ) -> tauri::Result<()> {
-    let status = MenuItem::with_id(app, "status", "Iris: Starting", false, None::<&str>)?;
+    let status = MenuItem::with_id(app, "status", "Lumora: Starting", false, None::<&str>)?;
     let pause = MenuItem::with_id(app, "pause-all", "Pause All", true, None::<&str>)?;
     let resume = MenuItem::with_id(app, "resume-all", "Resume All", true, None::<&str>)?;
     let next = MenuItem::with_id(app, "next-wallpaper", "Next Wallpaper", true, None::<&str>)?;
@@ -110,7 +110,7 @@ fn install_tray(
     let menu_quitting = Arc::clone(&quitting);
     let mut builder = TrayIconBuilder::with_id("iris")
         .menu(&menu)
-        .tooltip("Iris")
+        .tooltip("Lumora")
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "pause-all" => {
                 let client = menu_client.clone();
@@ -181,7 +181,7 @@ fn install_tray(
                 Ok(monitors) => running_label(monitors.len()),
                 Err(err) => {
                     tracing::debug!("tray status: {err}");
-                    "Iris: Daemon offline".to_owned()
+                    "Lumora: Daemon offline".to_owned()
                 }
             };
             if status_loop.set_text(text).is_err() {
@@ -203,9 +203,9 @@ fn show_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 
 fn running_label(count: usize) -> String {
     if count == 1 {
-        "Iris: Running (1 screen)".to_owned()
+        "Lumora: Running (1 screen)".to_owned()
     } else {
-        format!("Iris: Running ({count} screens)")
+        format!("Lumora: Running ({count} screens)")
     }
 }
 

@@ -163,22 +163,18 @@ export function isPlayableKind(kind: string): boolean {
   return sourceFor(kind, "") !== null;
 }
 
-export function kindLabel(kind: string): string {
-  switch (kind) {
-    case "package":
-      return "Package";
-    case "scene":
-    case "scene_directory":
-      return "Scene";
-    case "video":
-      return "Video";
-    case "image":
-      return "Image";
-    case "directory":
-      return "Folder";
-    default:
-      return kind;
-  }
+import { t as translate, type Language, type TranslationKey } from "./i18n";
+
+/** Kind label in the UI language. Defaults to English for non-UI callers. */
+export function kindLabel(kind: string, lang: Language = "en"): string {
+  const key: TranslationKey | null =
+    kind === "package" ? "kind.package"
+    : kind === "scene" || kind === "scene_directory" ? "kind.scene"
+    : kind === "video" ? "kind.video"
+    : kind === "image" ? "kind.image"
+    : kind === "directory" ? "kind.directory"
+    : null;
+  return key ? translate(lang, key) : kind;
 }
 
 export function wallpaperFor(

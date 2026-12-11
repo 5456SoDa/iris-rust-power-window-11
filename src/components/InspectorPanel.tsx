@@ -1,6 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import type { ManagerSettings, SavedWallpaper } from "../settings";
+import { t, type TranslationKey } from "../i18n";
 import type { Inspection, MonitorTarget, ScaleMode } from "../types";
 import { isPlayableKind, kindLabel, targetLabel } from "../types";
 import {
@@ -31,11 +32,11 @@ interface InspectorPanelProps {
   onAddToPlaylist: (item: SavedWallpaper) => void;
 }
 
-const scaleOptions: { value: ScaleMode; label: string }[] = [
-  { value: "fill", label: "Fill" },
-  { value: "fit", label: "Fit" },
-  { value: "stretch", label: "Stretch" },
-  { value: "center", label: "Center" },
+const scaleOptions: { value: ScaleMode; labelKey: TranslationKey }[] = [
+  { value: "fill", labelKey: "scale.fill" },
+  { value: "fit", labelKey: "scale.fit" },
+  { value: "stretch", labelKey: "scale.stretch" },
+  { value: "center", labelKey: "scale.center" },
 ];
 
 export function InspectorPanel({
@@ -62,27 +63,26 @@ export function InspectorPanel({
   if (!inspection) {
     return (
       <aside
-        aria-label="Wallpaper inspector"
+        aria-label={t(settings.language, "insp.aria")}
         className="glass-panel rounded-[var(--radius-lg)] border p-5"
       >
         <div className="flex aspect-video flex-col items-center justify-center rounded-[var(--radius-md)] border border-dashed border-border bg-surface-2/50 p-4 text-center">
-          <p className="text-sm font-medium text-foreground">No wallpaper selected</p>
+          <p className="text-sm font-medium text-foreground">{t(settings.language, "insp.none")}</p>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            Click any item in the library or drop a file anywhere in Iris to preview details and
-            playback options.
+            {t(settings.language, "insp.noneHint")}
           </p>
         </div>
         <div className="mt-4 space-y-2 border-t border-border pt-4 text-xs text-muted-foreground">
           <div className="flex items-center justify-between">
-            <span>Target display</span>
+            <span>{t(settings.language, "insp.targetDisplay")}</span>
             <span className="font-medium text-foreground">{targetLabel(scope)}</span>
           </div>
           <div className="flex items-center justify-between">
-            <span>Scale mode</span>
+            <span>{t(settings.language, "insp.scaleMode")}</span>
             <span className="font-medium capitalize text-foreground">{settings.scale}</span>
           </div>
           <div className="flex items-center justify-between">
-            <span>Playback speed</span>
+            <span>{t(settings.language, "insp.playbackSpeed")}</span>
             <span className="tabular-nums font-medium text-foreground">{settings.rate}×</span>
           </div>
         </div>
@@ -119,7 +119,7 @@ export function InspectorPanel({
 
   return (
     <aside
-      aria-label="Wallpaper inspector"
+      aria-label={t(settings.language, "insp.aria2")}
       className="glass-panel overflow-hidden rounded-[var(--radius-lg)] border"
     >
       <div className="relative aspect-video w-full overflow-hidden bg-surface-2/80">
@@ -150,14 +150,14 @@ export function InspectorPanel({
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-muted-foreground">
             <IconKind kind={inspection.kind} size={28} />
-            <span className="text-xs font-medium">{kindLabel(inspection.kind)} preview unavailable</span>
+            <span className="text-xs font-medium">{t(settings.language, "insp.previewUnavailable", { kind: kindLabel(inspection.kind, settings.language) })}</span>
           </div>
         )}
 
         {isActiveOnScope ? (
           <span className="glass-chrome absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-white/20 px-2.5 py-1 text-xs font-medium text-foreground">
             <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
-            Active on {targetLabel(scope)}
+            {t(settings.language, "insp.activeOn", { target: targetLabel(scope) })}
           </span>
         ) : null}
       </div>
@@ -166,14 +166,14 @@ export function InspectorPanel({
         <div>
           <div className="flex items-center justify-between gap-2">
             <Badge tone={playable ? "accent" : "neutral"}>
-              {kindLabel(inspection.kind)}
+              {kindLabel(inspection.kind, settings.language)}
             </Badge>
             <div className="flex items-center gap-1">
               {playable ? (
                 <>
                   <button
                     type="button"
-                    aria-label={isFavorite ? "Remove from favorites" : "Add to favorites"}
+                    aria-label={isFavorite ? t(settings.language, "insp.removeFavorite") : t(settings.language, "insp.addFavorite")}
                     aria-pressed={isFavorite}
                     onClick={() => onToggleFavorite(savedItem)}
                     className={`flex size-8 items-center justify-center rounded-[var(--radius-sm)] border transition-colors ${
@@ -181,17 +181,17 @@ export function InspectorPanel({
                         ? "border-warning/40 bg-warning-tint text-warning"
                         : "border-border bg-surface-1/70 text-muted-foreground hover:text-foreground"
                     }`}
-                    title={isFavorite ? "Favorited" : "Favorite"}
+                    title={isFavorite ? t(settings.language, "insp.favorited") : t(settings.language, "insp.favorite")}
                   >
                     <IconStar size={14} filled={isFavorite} />
                   </button>
                   <button
                     type="button"
-                    aria-label={inPlaylist ? "Already in playlist" : "Add to playlist"}
+                    aria-label={inPlaylist ? t(settings.language, "insp.inPlaylist") : t(settings.language, "insp.addToPlaylist")}
                     disabled={inPlaylist}
                     onClick={() => onAddToPlaylist(savedItem)}
                     className="flex size-8 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-1/70 text-muted-foreground hover:text-foreground disabled:opacity-50"
-                    title={inPlaylist ? "In playlist" : "Add to playlist"}
+                    title={inPlaylist ? t(settings.language, "insp.inPlaylist") : t(settings.language, "insp.addToPlaylist")}
                   >
                     {inPlaylist ? <IconCheck size={14} /> : <IconPlus size={14} />}
                   </button>
@@ -216,10 +216,10 @@ export function InspectorPanel({
           </p>
           <button
             type="button"
-            aria-label="Copy file path"
+            aria-label={t(settings.language, "insp.copyPath")}
             onClick={copyPath}
             className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-surface-3 hover:text-foreground"
-            title={copied ? "Copied" : "Copy path"}
+            title={copied ? t(settings.language, "insp.copied") : t(settings.language, "insp.copyHint")}
           >
             {copied ? <IconCheck size={13} className="text-success" /> : <IconCopy size={13} />}
           </button>
@@ -235,12 +235,12 @@ export function InspectorPanel({
           <IconPlay size={14} />
           <span>
             {!playable
-              ? "Select a playable file"
+              ? t(settings.language, "insp.selectPlayable")
               : applyPending
-                ? "Applying..."
+                ? t(settings.language, "insp.applying")
                 : isActiveOnScope
-                  ? "Apply updated tuning"
-                  : `Apply to ${targetLabel(scope)}`}
+                  ? t(settings.language, "insp.applyTuning")
+                  : t(settings.language, "insp.applyTo", { target: targetLabel(scope) })}
           </span>
         </Button>
 
@@ -253,7 +253,7 @@ export function InspectorPanel({
           >
             <span className="flex items-center gap-1.5">
               <IconSliders size={14} className="text-muted-foreground" />
-              Playback tuning
+              {t(settings.language, "insp.tuning")}
             </span>
             {tuningOpen ? <IconChevronUp size={14} /> : <IconChevronDown size={14} />}
           </button>
@@ -261,10 +261,10 @@ export function InspectorPanel({
           {tuningOpen ? (
             <div className="mt-3 space-y-3">
               <div>
-                <p className="mb-1.5 text-xs font-medium text-muted-foreground">Scale mode</p>
+                <p className="mb-1.5 text-xs font-medium text-muted-foreground">{t(settings.language, "insp.scaleMode")}</p>
                 <SegmentedControl
-                  ariaLabel="Scale mode"
-                  options={scaleOptions}
+                  ariaLabel={t(settings.language, "insp.scaleAria")}
+                  options={scaleOptions.map((o) => ({ value: o.value, label: t(settings.language, o.labelKey) }))}
                   value={settings.scale}
                   onChange={(scale) => onUpdateSettings({ scale })}
                 />
@@ -272,12 +272,12 @@ export function InspectorPanel({
 
               <div>
                 <div className="mb-1 flex items-center justify-between text-xs">
-                  <span className="font-medium text-muted-foreground">Playback speed</span>
+                  <span className="font-medium text-muted-foreground">{t(settings.language, "insp.playbackSpeed")}</span>
                   <span className="tabular-nums font-mono text-foreground">{settings.rate}×</span>
                 </div>
                 <input
                   type="range"
-                  aria-label="Playback speed"
+                  aria-label={t(settings.language, "insp.speedAria")}
                   min={0.25}
                   max={2}
                   step={0.25}
@@ -293,15 +293,15 @@ export function InspectorPanel({
                 <div className="mb-1 flex items-center justify-between text-xs">
                   <span className="flex items-center gap-1.5 font-medium text-muted-foreground">
                     <IconVolume size={13} muted={settings.muted} />
-                    Volume
+                    {t(settings.language, "insp.volume")}
                   </span>
                   <span className="tabular-nums font-mono text-foreground">
-                    {settings.muted ? "Muted" : `${Math.round(settings.volume * 100)}%`}
+                    {settings.muted ? t(settings.language, "insp.muted") : `${Math.round(settings.volume * 100)}%`}
                   </span>
                 </div>
                 <input
                   type="range"
-                  aria-label="Audio volume"
+                  aria-label={t(settings.language, "insp.volumeAria")}
                   min={0}
                   max={1}
                   step={0.05}
@@ -315,13 +315,13 @@ export function InspectorPanel({
               </div>
 
               <Switch
-                label="Mute audio"
+                label={t(settings.language, "insp.muteAudio")}
                 checked={settings.muted}
                 onChange={(muted) => onUpdateSettings({ muted })}
               />
               <Switch
-                label="Audio reactive FFT"
-                description="Feed live system audio spectrum to supported scenes"
+                label={t(settings.language, "insp.audioReactive")}
+                description={t(settings.language, "insp.audioReactiveHint")}
                 checked={settings.audioReactive}
                 onChange={(audioReactive) => onUpdateSettings({ audioReactive })}
               />

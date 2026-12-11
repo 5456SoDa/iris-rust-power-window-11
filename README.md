@@ -1,7 +1,7 @@
-# Iris
+# Lumora
 
 <p align="center">
-  <img src="src-tauri/icons/icon.png" alt="Iris application icon" width="120" />
+  <img src="src-tauri/icons/icon.png" alt="Lumora application icon" width="120" />
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@ Windows: this build is not code-signed yet, so SmartScreen may warn on first run
 ### Install and run (Windows)
 
 1. Run the `.exe` installer and finish the wizard.
-2. Start **Iris** from the Start menu. The manager window opens and `iris-daemon` starts with it.
+2. Start **Lumora** from the Start menu. The manager window opens and `iris-daemon` starts with it.
 3. Open **Library**, choose a video, GIF, image, package, or scene, then press the play action.
 4. Closing the window keeps the wallpaper running in the tray. Use the tray menu to quit.
 
@@ -40,7 +40,7 @@ sudo apt install ./iris_0.1.1_amd64.deb
 iris
 ```
 
-On GNOME Wayland, open **Settings -> GNOME Shell Wayland integration** inside Iris and install the bundled extension first.
+On GNOME Wayland, open **Settings -> GNOME Shell Wayland integration** inside Lumora and install the bundled extension first.
 
 ---
 
@@ -81,12 +81,12 @@ On GNOME Wayland, open **Settings -> GNOME Shell Wayland integration** inside Ir
 
 ## Overview
 
-Iris separates rendering from configuration using a clean, two-process desktop architecture:
+Lumora separates rendering from configuration using a clean, two-process desktop architecture:
 
 1. **`iris-daemon`** owns GPU rendering (`wgpu`), compositor integration, video decoding, audio-reactive FFT capture, webview hosting, power/focus policies, and wallpaper persistence across restarts.
-2. **`iris` (Tauri Desktop Studio)** provides a responsive, dual-theme management interface over local IPC. Closing the manager window keeps wallpapers running cleanly in the background; clearing an assignment stops playback immediately.
+2. **The Lumora app (Tauri Desktop Studio)** provides a responsive, dual-theme management interface over local IPC. Closing the manager window keeps wallpapers running cleanly in the background; clearing an assignment stops playback immediately.
 
-Iris is strictly a local desktop application built for the user who launches it. Read [docs/security-model.md](docs/security-model.md) for IPC, file-access, and URL import boundaries.
+Lumora is strictly a local desktop application built for the user who launches it. Read [docs/security-model.md](docs/security-model.md) for IPC, file-access, and URL import boundaries.
 
 ---
 
@@ -169,7 +169,7 @@ Install Rust (`1.80+`), Bun (`1.x+`), and the platform native dependencies (GTK3
    cargo run -p iris-daemon --bin iris-daemon
    ```
 
-> **GNOME Wayland Users:** Because GNOME Shell does not expose `zwlr_layer_shell_v1`, animated video/GIF wallpapers rely on the bundled `iris-wallpaper@iris` extension. Open **Settings -> GNOME Shell Wayland integration** inside Iris to install or update it with one click, then log out and back in if prompted. See [Guide.md](Guide.md) and [docs/platforms.md](docs/platforms.md) for details.
+> **GNOME Wayland Users:** Because GNOME Shell does not expose `zwlr_layer_shell_v1`, animated video/GIF wallpapers rely on the bundled `iris-wallpaper@iris` extension. Open **Settings -> GNOME Shell Wayland integration** inside Lumora to install or update it with one click, then log out and back in if prompted. See [Guide.md](Guide.md) and [docs/platforms.md](docs/platforms.md) for details.
 
 ---
 
@@ -229,4 +229,4 @@ Pushing a version tag (`v*`) triggers [`.github/workflows/binaries.yml`](.github
 
 ## License
 
-Iris is distributed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution notices. Third-party crate and npm package licenses are recorded in `Cargo.lock` and `bun.lock`.
+Lumora is distributed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution notices. Third-party crate and npm package licenses are recorded in `Cargo.lock` and `bun.lock`.

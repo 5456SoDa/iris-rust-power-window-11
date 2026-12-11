@@ -49,7 +49,7 @@ export function TopBar({
       <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
-          aria-label="Open navigation"
+          aria-label={t(language, "top.openNav")}
           onClick={onOpenMobileNav}
           className="flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-1 text-foreground hover:bg-surface-2 md:hidden"
         >
@@ -70,7 +70,7 @@ export function TopBar({
         {monitors.length <= 3 ? (
           <div
             role="group"
-            aria-label="Target display"
+            aria-label={t(language, "top.targetDisplay")}
             className="hidden items-center gap-0.5 rounded-[var(--radius-md)] border border-border bg-muted/70 p-0.5 lg:inline-flex"
           >
             <button
@@ -107,7 +107,7 @@ $1{t(language, "top.allDisplays")}
           <label className="hidden items-center gap-1.5 text-xs text-muted-foreground lg:inline-flex">
             <IconDisplay size={14} />
             <select
-              aria-label="Target display"
+              aria-label={t(language, "top.targetDisplay")}
               value={targetKey(scope)}
               onChange={(event) => {
                 const value = event.currentTarget.value;
@@ -119,7 +119,7 @@ $1{t(language, "top.allDisplays")}
               }}
               className="h-8 rounded-[var(--radius-sm)] border border-border bg-input px-2.5 font-mono text-xs text-foreground"
             >
-              <option value="all">All displays ({monitors.length})</option>
+              <option value="all">{t(language, "top.allCount", { count: monitors.length })}</option>
               {monitors.map((monitor) => (
                 <option key={monitor.connector} value={`connector:${monitor.connector}`}>
                   {monitor.connector} · {monitor.width_px}×{monitor.height_px}
@@ -134,7 +134,7 @@ $1{t(language, "top.allDisplays")}
           <button
             type="button"
             onClick={onOpenDisplays}
-            title="View full engine telemetry & display layout"
+            title={t(language, "top.telemetryTitle")}
             className="hidden items-center gap-2.5 rounded-[var(--radius-md)] border border-border bg-surface-1 px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground xl:inline-flex"
           >
             <span className="tabular-nums font-medium text-foreground">
@@ -163,7 +163,7 @@ $1{t(language, "top.fullscreen")}
             size="md"
             disabled={!canApply || applyPending}
             onClick={onApply}
-            title="Apply selected wallpaper (Ctrl/Cmd + Enter)"
+            title={t(language, "top.applyTitle")}
           >
             <IconPlay size={14} />
             <span>

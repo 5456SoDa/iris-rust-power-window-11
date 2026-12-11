@@ -18,8 +18,10 @@ import {
   IconStop,
 } from "./ui/Icons";
 import { Badge, Button, EmptyState } from "./ui/Primitives";
+import { t, type Language } from "../i18n";
 
 interface DisplaySelectorProps {
+  language: Language;
   monitors: MonitorInfo[];
   wallpapers: WallpaperStatus[];
   selected: MonitorTarget;
@@ -81,6 +83,7 @@ function Sparkline({
 }
 
 export function DisplaySelector({
+  language,
   monitors,
   wallpapers,
   selected,
@@ -101,41 +104,41 @@ export function DisplaySelector({
   return (
     <div className="space-y-6">
       {/* Telemetry Tiered Hierarchy */}
-      <section aria-label="Engine and system telemetry" className="grid gap-4 md:grid-cols-12">
+      <section aria-label={t(language, "disp.aria")} className="grid gap-4 md:grid-cols-12">
         {/* Tier 1 Hero Card */}
         <div className="glass-panel flex flex-col justify-between rounded-[var(--radius-lg)] border border-primary/25 bg-primary-tint p-5 md:col-span-5">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="text-xs font-medium text-muted-foreground">Compositor engine</p>
+              <p className="text-xs font-medium text-muted-foreground">{t(language, "disp.engine")}</p>
               <p className="mt-1 tabular-nums text-3xl font-bold tracking-tight text-foreground">
                 {daemonRunning
-                  ? `${monitors.length} ${monitors.length === 1 ? "output" : "outputs"}`
-                  : "Offline"}
+                  ? `${monitors.length} ${t(language, monitors.length === 1 ? "disp.outputOne" : "disp.outputMany")}`
+                  : t(language, "disp.offline")}
               </p>
             </div>
             <Badge tone={daemonRunning ? "success" : "danger"} dot>
-              {daemonRunning ? "Connected" : "Stopped"}
+              {daemonRunning ? t(language, "disp.connected") : t(language, "disp.stopped")}
             </Badge>
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span>
-                Power:{" "}
+                {t(language, "disp.power")}:{" "}
                 <strong className="font-medium text-foreground">
                   {telemetry
                     ? telemetry.on_battery
-                      ? `Battery ${Math.round(telemetry.battery * 100)}%`
+                      ? t(language, "disp.battery", { pct: Math.round(telemetry.battery * 100) })
                       : telemetry.charging
-                        ? `Charging (${Math.round(telemetry.battery * 100)}%)`
-                        : "AC power"
-                    : "Unknown"}
+                        ? t(language, "disp.charging", { pct: Math.round(telemetry.battery * 100) })
+                        : t(language, "disp.ac")
+                    : t(language, "disp.unknown")}
                 </strong>
               </span>
               <span>
-                Focus:{" "}
+                {t(language, "disp.focus")}:{" "}
                 <strong className="font-medium text-foreground">
-                  {telemetry?.fullscreen ? "Fullscreen detected" : "Desktop clear"}
+                  {telemetry?.fullscreen ? t(language, "disp.fullscreenDetected") : t(language, "disp.desktopClear")}
                 </strong>
               </span>
             </div>
@@ -150,7 +153,7 @@ export function DisplaySelector({
                     onClick={() => onPauseTarget({ kind: "all" }, true)}
                   >
                     <IconPause size={13} />
-                    <span>Pause all</span>
+                    <span>{t(language, "disp.pauseAll")}</span>
                   </Button>
                 ) : anyPaused ? (
                   <Button
@@ -160,7 +163,7 @@ export function DisplaySelector({
                     onClick={() => onPauseTarget({ kind: "all" }, false)}
                   >
                     <IconPlay size={13} />
-                    <span>Resume all</span>
+                    <span>{t(language, "disp.resumeAll")}</span>
                   </Button>
                 ) : null}
               </div>
@@ -173,7 +176,7 @@ export function DisplaySelector({
           <div className="flex items-baseline justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
               <IconCpu size={14} />
-              CPU load
+              {t(language, "disp.cpu")}
             </span>
             <span className="tabular-nums text-2xl font-bold tracking-tight text-foreground">
               {cpuPct !== null ? `${cpuPct}%` : "N/A"}
@@ -184,15 +187,15 @@ export function DisplaySelector({
           </div>
           <p className="mt-1 tabular-nums text-xs text-muted-foreground">
             {telemetry
-              ? `${telemetry.cores.length} logical cores sampled every 1s`
-              : "Waiting for telemetry"}
+              ? t(language, "disp.cores", { count: telemetry.cores.length })
+              : t(language, "disp.waiting")}
           </p>
         </div>
 
         {/* Tier 2 Memory & Net Card */}
         <div className="glass-panel flex flex-col justify-between rounded-[var(--radius-lg)] border p-5 md:col-span-3">
           <div className="flex items-baseline justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground">Memory</span>
+            <span className="text-xs font-medium text-muted-foreground">{t(language, "disp.memory")}</span>
             <span className="tabular-nums text-2xl font-bold tracking-tight text-foreground">
               {ramPct !== null ? `${ramPct}%` : "N/A"}
             </span>
@@ -207,13 +210,13 @@ export function DisplaySelector({
             <p className="mt-1.5 tabular-nums text-xs text-muted-foreground">
               {telemetry
                 ? `${formatBytes(telemetry.ram_used)} / ${formatBytes(telemetry.ram_total)}`
-                : "Unavailable"}
+                : t(language, "disp.unavailable")}
             </p>
           </div>
           <p className="mt-2 tabular-nums text-xs text-muted-foreground">
             {telemetry
               ? `Net Rx ${Math.round(telemetry.net_rx * 100)}% · Tx ${Math.round(telemetry.net_tx * 100)}%`
-              : `Samples: ${ramHistory.length}`}
+              : t(language, "disp.samples", { count: ramHistory.length })}
           </p>
         </div>
       </section>
@@ -222,9 +225,9 @@ export function DisplaySelector({
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-foreground">Physical display topology</h2>
+            <h2 className="text-sm font-semibold text-foreground">{t(language, "disp.topology")}</h2>
             <p className="text-xs text-muted-foreground">
-              Select a display to target it, or control active wallpaper playback per output.
+              {t(language, "disp.topologyHint")}
             </p>
           </div>
           <Button
@@ -232,15 +235,15 @@ export function DisplaySelector({
             size="sm"
             onClick={() => onSelect({ kind: "all" })}
           >
-            Target all displays
+            {t(language, "disp.targetAll")}
           </Button>
         </div>
 
         {monitors.length === 0 ? (
           <EmptyState
             icon={<IconDisplay size={20} />}
-            title="No connected displays reported"
-            description="Display connectors appear automatically once iris-daemon connects to your Wayland or desktop compositor."
+            title={t(language, "disp.noDisplays")}
+            description={t(language, "disp.noDisplaysHint")}
           />
         ) : (
           <>
@@ -273,13 +276,13 @@ export function DisplaySelector({
                       </span>
                       {monitor.primary ? (
                         <span className="rounded bg-primary-tint px-1.5 py-0.5 text-[10px] font-medium text-primary-ink">
-                          Primary
+                          {t(language, "disp.primary")}
                         </span>
                       ) : null}
                     </div>
                     <div>
                       <p className="truncate text-xs font-medium text-foreground">
-                        {assigned ? wallpaperDisplayTitle(assigned.id) : "Empty"}
+                        {assigned ? wallpaperDisplayTitle(assigned.id) : t(language, "disp.empty")}
                       </p>
                       <p className="tabular-nums font-mono text-[10px] text-muted-foreground">
                         {monitor.width_px}×{monitor.height_px}
@@ -314,14 +317,14 @@ export function DisplaySelector({
                             <span className="font-mono text-xs font-semibold text-primary-ink">
                               {monitor.connector}
                             </span>
-                            {monitor.primary ? <Badge tone="accent">Primary</Badge> : null}
+                            {monitor.primary ? <Badge tone="accent">{t(language, "disp.primary")}</Badge> : null}
                           </div>
                           <h3 className="mt-1 truncate text-base font-semibold text-foreground">
                             {monitor.name}
                           </h3>
                           <p className="mt-0.5 tabular-nums font-mono text-xs text-muted-foreground">
                             {monitor.width_px} × {monitor.height_px}
-                            {monitor.scale !== 1 ? ` · ${monitor.scale}× scale` : ""}
+                            {monitor.scale !== 1 ? ` · ${t(language, "disp.scaleSuffix", { scale: monitor.scale })}` : ""}
                             {refresh ? ` · ${refresh}` : ""}
                           </p>
                         </div>
@@ -332,22 +335,22 @@ export function DisplaySelector({
                             dot
                           >
                             {assigned.state === "playing"
-                              ? "Playing"
+                              ? t(language, "disp.playing")
                               : assigned.state === "paused"
-                                ? "Paused"
-                                : "Failed"}
+                                ? t(language, "disp.paused")
+                                : t(language, "disp.failed")}
                           </Badge>
                         ) : (
-                          <Badge tone="neutral">Idle</Badge>
+                          <Badge tone="neutral">{t(language, "disp.idle")}</Badge>
                         )}
                       </div>
 
                       <div className="mt-4 rounded-[var(--radius-md)] border border-border bg-surface-2/60 px-3 py-2.5">
                         <p className="text-xs font-medium text-muted-foreground">
-                          Assigned wallpaper
+                          {t(language, "disp.assigned")}
                         </p>
                         <p className="mt-0.5 truncate text-sm font-medium text-foreground">
-                          {assigned ? wallpaperDisplayTitle(assigned.id) : "Desktop default"}
+                          {assigned ? wallpaperDisplayTitle(assigned.id) : t(language, "disp.desktopDefault")}
                         </p>
                         {assigned?.message ? (
                           <p
@@ -369,7 +372,7 @@ export function DisplaySelector({
                         variant={isSelected ? "primary" : "outline"}
                         onClick={() => onSelect(target)}
                       >
-                        {isSelected ? "Targeted" : "Select output"}
+                        {isSelected ? t(language, "disp.targeted") : t(language, "disp.selectOutput")}
                       </Button>
 
                       <div className="flex items-center gap-1.5">
@@ -382,7 +385,7 @@ export function DisplaySelector({
                               onClick={() => onPauseTarget(target, !isPaused)}
                             >
                               {isPaused ? <IconPlay size={13} /> : <IconPause size={13} />}
-                              <span>{isPaused ? "Resume" : "Pause"}</span>
+                              <span>{isPaused ? t(language, "disp.resume") : t(language, "disp.pause")}</span>
                             </Button>
                             <Button
                               size="sm"
@@ -391,7 +394,7 @@ export function DisplaySelector({
                               onClick={() => onClearTarget(target)}
                             >
                               <IconStop size={13} />
-                              <span>Clear</span>
+                              <span>{t(language, "disp.clear")}</span>
                             </Button>
                           </>
                         ) : null}
