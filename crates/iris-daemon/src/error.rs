@@ -18,7 +18,7 @@ pub enum Error {
     #[error(transparent)]
     Render(#[from] iris_render::Error),
     /// A video file could not be opened or decoded.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[error(transparent)]
     Video(#[from] iris_video::Error),
     /// A scene graph could not be compiled.

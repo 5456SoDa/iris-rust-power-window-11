@@ -186,6 +186,34 @@ pub struct WallpaperConfig {
     /// Presentation cap while on battery. `None` keeps [`Self::fps_cap`].
     #[serde(default = "default_battery_fps")]
     pub battery_fps: Option<u32>,
+    /// Render at this fraction of the output size (0.5..=1.0). The window
+    /// still covers the whole output; only the swapchain shrinks.
+    #[serde(default = "default_render_scale")]
+    pub render_scale: f32,
+    /// On battery, stop presenting and keep the last frame instead of
+    /// lowering the frame rate. Saves more power than a low cap.
+    #[serde(default)]
+    pub battery_static: bool,
+    /// Adapter pick hint. `auto` keeps the discrete-first order.
+    #[serde(default)]
+    pub gpu_preference: GpuPreference,
+}
+
+/// Which GPU the render context prefers once the device opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GpuPreference {
+    /// Discrete first, then integrated, then software (current behaviour).
+    #[default]
+    Auto,
+    /// Prefer the discrete GPU.
+    Discrete,
+    /// Prefer the integrated GPU.
+    Integrated,
+}
+
+fn default_render_scale() -> f32 {
+    1.0
 }
 
 impl WallpaperConfig {
@@ -226,6 +254,11 @@ impl WallpaperConfig {
                     "battery_fps must be between 1 and 1000".to_owned(),
                 ));
             }
+        }
+        if !self.render_scale.is_finite() || !(0.5..=1.0).contains(&self.render_scale) {
+            return Err(Error::InvalidConfig(
+                "render_scale must be between 0.5 and 1.0".to_owned(),
+            ));
         }
         Ok(())
     }
@@ -810,6 +843,9 @@ mod tests {
             pause_on_fullscreen: true,
             pause_on_game: false,
             battery_fps: Some(15),
+            render_scale: 1.0,
+            battery_static: false,
+            gpu_preference: GpuPreference::Auto,
         }
     }
 

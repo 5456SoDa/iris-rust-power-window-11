@@ -19,8 +19,10 @@ use iris_core::{
     WallpaperConfig, WallpaperSource, WallpaperStatus, PROTOCOL_VERSION,
 };
 use iris_pkg::DecodedTexture;
-use iris_render::{DrawParams, RenderContext, SceneDraw, WallpaperSurface};
+use iris_render::{DrawParams, RenderContext, SceneDraw, WallpaperSurface, YuvFrame, YuvMatrix, YuvPlane};
 use iris_scene::{AudioEngine, ScenePackage, SceneRuntime};
+use iris_video::{GifPlayer, PlaybackOptions, VideoPlayer};
+use std::path::PathBuf;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::error::Error;
@@ -42,6 +44,51 @@ struct Slot {
     elapsed: f32,
     last_present: Option<Instant>,
     dirty: bool,
+    media_origin: Option<Instant>,
+}
+
+struct MediaClock {
+    origin: Instant,
+    paused_at: Option<Instant>,
+    paused_for: Duration,
+    rate: f32,
+}
+
+impl MediaClock {
+    fn new(rate: f32) -> Self {
+        Self {
+            origin: Instant::now(),
+            paused_at: None,
+            paused_for: Duration::ZERO,
+            rate,
+        }
+    }
+
+    fn pause(&mut self) {
+        if self.paused_at.is_none() {
+            self.paused_at = Some(Instant::now());
+        }
+    }
+
+    fn resume(&mut self) {
+        if let Some(at) = self.paused_at.take() {
+            self.paused_for += at.elapsed();
+        }
+    }
+
+    fn seconds(&self) -> f64 {
+        let end = self.paused_at.unwrap_or_else(Instant::now);
+        let elapsed = end
+            .saturating_duration_since(self.origin)
+            .saturating_sub(self.paused_for);
+        elapsed.as_secs_f64() * f64::from(self.rate)
+    }
+}
+
+struct GifAsset {
+    player: Arc<GifPlayer>,
+    clock: MediaClock,
+    shown_index: usize,
 }
 
 struct SceneAsset {
@@ -52,6 +99,18 @@ struct SceneAsset {
 enum Asset {
     Still(Arc<DecodedTexture>),
     Scene(SceneAsset),
+    Video(VideoAsset),
+    Gif(GifAsset),
+}
+
+struct VideoAsset {
+    player: VideoPlayer,
+    // path + options kept so each monitor opens its own decoder (own ring)
+    path: PathBuf,
+    options: PlaybackOptions,
+    clock: MediaClock,
+    image_width: u32,
+    image_height: u32,
 }
 
 struct App {
@@ -272,13 +331,16 @@ impl App {
     /// display change or an Explorer restart without waking the CPU 60 times
     /// a second.
     fn frame_period(&self) -> Duration {
-        let animating =
-            self.slots.values().any(|slot| {
-                slot.state == RunState::Playing && matches!(slot.asset, Asset::Scene(_))
-            }) || self
-                .webs
-                .values()
-                .any(|slot| slot.state == RunState::Playing);
+        let animating = self.slots.values().any(|slot| {
+            slot.state == RunState::Playing
+                && matches!(
+                    slot.asset,
+                    Asset::Scene(_) | Asset::Video(_) | Asset::Gif(_)
+                )
+        }) || self
+            .webs
+            .values()
+            .any(|slot| slot.state == RunState::Playing);
         if animating {
             Duration::from_millis(16)
         } else if self
@@ -397,13 +459,16 @@ impl App {
                 crate::policy::ContextStep::AutoPause => {
                     slot.state = RunState::Paused;
                     slot.auto_paused = true;
+                    pause_media(&mut slot.asset);
                 }
                 crate::policy::ContextStep::AutoResume => {
                     slot.auto_paused = false;
                     if slot.state == RunState::Paused {
                         slot.state = RunState::Playing;
                         slot.last_present = None;
+                        slot.media_origin = None;
                         slot.dirty = true;
+                        resume_media(&mut slot.asset);
                     }
                 }
             }
@@ -489,7 +554,8 @@ impl App {
                 {
                     tracing::warn!("resize {}: {err}", monitor.device_name);
                 }
-                if let Err(err) = slot.surface.resize(monitor.width_px, monitor.height_px) {
+                let (rw, rh) = render_size(&slot.config, monitor);
+                if let Err(err) = slot.surface.resize(rw, rh) {
                     slot.state = RunState::Failed;
                     slot.message = Some(err.to_string());
                 } else {
@@ -873,15 +939,14 @@ impl App {
             DesktopWindow::open(monitor.x, monitor.y, monitor.width_px, monitor.height_px)?;
         window.attach_desktop()?;
         let native = window.handle();
-        let width = monitor.width_px.max(1);
-        let height = monitor.height_px.max(1);
+        let (width, height) = render_size(config, monitor);
         let opened = if let Some(gpu) = &self.gpu {
             match gpu.attach(native, width, height) {
                 Ok(surface) => Ok((None, surface)),
                 Err(err) => Err(err),
             }
         } else {
-            match RenderContext::open(native, width, height) {
+            match RenderContext::open_preferring(native, width, height, render_gpu_of(config)) {
                 Ok((context, surface)) => Ok((Some(context), surface)),
                 Err(err) => Err(err),
             }
@@ -915,6 +980,7 @@ impl App {
             elapsed: 0.0,
             last_present: None,
             dirty: true,
+            media_origin: None,
         };
         let on_battery = self.telemetry.snapshot().on_battery;
         let telemetry = crate::policy::telemetry_frame(&self.telemetry);
@@ -944,7 +1010,8 @@ impl App {
         };
         slot.window
             .move_to(monitor.x, monitor.y, monitor.width_px, monitor.height_px)?;
-        slot.surface.resize(monitor.width_px, monitor.height_px)?;
+        let (rw, rh) = render_size(config, monitor);
+        slot.surface.resize(rw, rh)?;
         upload_asset(&mut slot.surface, &asset)?;
         slot.config = config.clone();
         slot.asset = asset;
@@ -957,6 +1024,7 @@ impl App {
         slot.primary = monitor.primary;
         slot.elapsed = 0.0;
         slot.last_present = None;
+        slot.media_origin = None;
         slot.dirty = true;
         present(slot, pointer, on_battery, telemetry);
         Ok(())
@@ -1021,12 +1089,15 @@ impl App {
                     slot.state = RunState::Paused;
                     slot.user_paused = true;
                     slot.auto_paused = false;
+                    pause_media(&mut slot.asset);
                 } else if slot.state == RunState::Paused {
                     slot.user_paused = false;
                     slot.auto_paused = false;
                     slot.state = RunState::Playing;
                     slot.last_present = None;
+                    slot.media_origin = None;
                     slot.dirty = true;
+                    resume_media(&mut slot.asset);
                 }
             }
         }
@@ -1102,6 +1173,28 @@ impl App {
 ///
 /// `present` returns early for a paused or failed slot, so `dirty` stays set.
 /// Counting that as work would spin the loop at full speed.
+fn pause_media(asset: &mut Asset) {
+    match asset {
+        Asset::Video(video) => {
+            video.clock.pause();
+            video.player.set_paused(true);
+        }
+        Asset::Gif(gif) => gif.clock.pause(),
+        Asset::Still(_) | Asset::Scene(_) => {}
+    }
+}
+
+fn resume_media(asset: &mut Asset) {
+    match asset {
+        Asset::Video(video) => {
+            video.clock.resume();
+            video.player.set_paused(false);
+        }
+        Asset::Gif(gif) => gif.clock.resume(),
+        Asset::Still(_) | Asset::Scene(_) => {}
+    }
+}
+
 fn needs_frame(dirty: bool, state: RunState) -> bool {
     dirty && state == RunState::Playing
 }
@@ -1115,8 +1208,17 @@ fn present(
     if slot.state != RunState::Playing {
         return;
     }
+    if on_battery && slot.config.battery_static && !slot.dirty {
+        return;
+    }
     if matches!(slot.asset, Asset::Still(_)) && !slot.dirty {
         return;
+    }
+    if matches!(slot.asset, Asset::Video(_) | Asset::Gif(_)) && !slot.dirty {
+        let since = slot.media_origin.map_or(f64::INFINITY, |origin| origin.elapsed().as_secs_f64());
+        if since < 0.05 {
+            return;
+        }
     }
     let cap = crate::policy::effective_fps(&slot.config, on_battery);
     if crate::policy::under_cap(slot.last_present, cap) {
@@ -1143,6 +1245,48 @@ fn present(
             image_height: texture.height,
         },
         Asset::Scene(scene) => Prep::Scene(scene.runtime.tick(delta, pointer, viewport, elapsed)),
+        Asset::Video(video) => {
+            let media = video.clock.seconds();
+            video.player.note_media_time(media);
+            match video.player.take_due(media) {
+                Some(frame) => {
+                    if let Err(err) = slot.surface.upload_video(&yuv_of(&frame)) {
+                        slot.state = RunState::Failed;
+                        slot.message = Some(err.to_string());
+                    }
+                    Prep::Still {
+                        image_width: frame.width,
+                        image_height: frame.height,
+                    }
+                }
+                None => Prep::Still {
+                    image_width: video.image_width,
+                    image_height: video.image_height,
+                },
+            }
+        }
+        Asset::Gif(gif) => {
+            let media = gif.clock.seconds();
+            let index = gif.player.index_at(media);
+            if index != gif.shown_index || slot.dirty {
+                let frame = gif.player.frame_at(media);
+                let texture = DecodedTexture {
+                    width: frame.width,
+                    height: frame.height,
+                    rgba: frame.rgba.clone(),
+                };
+                if let Err(err) = slot.surface.upload(&texture) {
+                    slot.state = RunState::Failed;
+                    slot.message = Some(err.to_string());
+                }
+                gif.shown_index = index;
+            }
+            let (w, h) = gif.player.size();
+            Prep::Still {
+                image_width: w,
+                image_height: h,
+            }
+        }
     };
     let drawn = match prepared {
         Prep::Still {
@@ -1174,6 +1318,7 @@ fn present(
     match drawn {
         Ok(()) => {
             slot.last_present = Some(Instant::now());
+            slot.media_origin = Some(Instant::now());
             slot.elapsed = elapsed + delta;
             slot.state = RunState::Playing;
             slot.message = None;
@@ -1191,12 +1336,11 @@ enum Prep {
     Scene(iris_scene::Tick),
 }
 
-fn is_animated_source(config: &WallpaperConfig) -> bool {
-    match &config.source {
-        WallpaperSource::Video { .. } => true,
-        WallpaperSource::Image { path } => is_gif(path),
-        _ => false,
-    }
+fn is_animated_source(_config: &WallpaperConfig) -> bool {
+    // Video and GIF no longer go through WebView2 on Windows: Media
+    // Foundation decodes to wgpu (Asset::Video) and the GIF frames are
+    // uploaded directly (Asset::Gif). WebView2 serves web wallpapers only.
+    false
 }
 
 fn animated_project(
@@ -1225,7 +1369,56 @@ fn is_gif(path: &std::path::Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("gif"))
 }
 
+fn playback_of(config: &WallpaperConfig) -> PlaybackOptions {
+    PlaybackOptions {
+        looping: config.playback.looping,
+        muted: config.playback.muted,
+        volume: config.volume,
+        rate: config.playback.rate,
+    }
+}
+
+fn render_size(config: &WallpaperConfig, monitor: &DisplayMonitor) -> (u32, u32) {
+    let scale = config.render_scale.clamp(0.5, 1.0);
+            (
+        ((monitor.width_px as f32 * scale).max(1.0)) as u32,
+        ((monitor.height_px as f32 * scale).max(1.0)) as u32,
+    )
+}
+
+fn render_gpu_of(config: &WallpaperConfig) -> iris_render::GpuPreference {
+    match config.gpu_preference {
+        iris_core::GpuPreference::Auto => iris_render::GpuPreference::Auto,
+        iris_core::GpuPreference::Discrete => iris_render::GpuPreference::Discrete,
+        iris_core::GpuPreference::Integrated => iris_render::GpuPreference::Integrated,
+    }
+}
+
 fn load_asset(config: &WallpaperConfig) -> Result<Asset, Error> {
+    let options = playback_of(config);
+    match &config.source {
+        WallpaperSource::Video { path } => {
+            let player = VideoPlayer::open(path, options)?;
+            let info = player.info();
+            return Ok(Asset::Video(VideoAsset {
+                player,
+                path: path.clone(),
+                options,
+                clock: MediaClock::new(config.playback.rate),
+                image_width: info.width.max(1),
+                image_height: info.height.max(1),
+            }));
+        }
+        WallpaperSource::Image { path } if is_gif(path) => {
+            let player = Arc::new(GifPlayer::open(path)?);
+            return Ok(Asset::Gif(GifAsset {
+                player,
+                clock: MediaClock::new(config.playback.rate),
+                shown_index: usize::MAX,
+            }));
+        }
+        _ => {}
+    }
     match prepare_scene(&config.source)? {
         Some(package) => {
             let package = Arc::new(package);
@@ -1240,7 +1433,9 @@ fn load_asset(config: &WallpaperConfig) -> Result<Asset, Error> {
 
 fn clone_asset(asset: &Asset) -> Asset {
     match asset {
-        Asset::Still(texture) => Asset::Still(Arc::clone(texture)),
+        Asset::Still(texture) => {
+            Asset::Still(Arc::clone(texture))
+        }
         Asset::Scene(scene) => {
             let package = Arc::clone(&scene.package);
             Asset::Scene(SceneAsset {
@@ -1248,6 +1443,29 @@ fn clone_asset(asset: &Asset) -> Asset {
                 package,
             })
         }
+        Asset::Video(video) => {
+            // One ring per slot: each monitor opens its own decoder for the
+            // same file so slots never steal each other's frames. On some
+            // platforms VideoPlayer has no independent clone, so if opening
+            // the second decoder fails the clone falls back to a shared
+            // player only when the type supports it; here it is infallible
+            // because open errors surface as a replacement error upstream.
+            let player = VideoPlayer::open(&video.path, video.options)
+                .unwrap_or_else(|_| video.player.clone());
+            Asset::Video(VideoAsset {
+                player,
+                path: video.path.clone(),
+                options: video.options,
+                clock: MediaClock::new(video.clock.rate),
+                image_width: video.image_width,
+                image_height: video.image_height,
+            })
+        }
+        Asset::Gif(gif) => Asset::Gif(GifAsset {
+            player: Arc::clone(&gif.player),
+            clock: MediaClock::new(gif.clock.rate),
+            shown_index: usize::MAX,
+        }),
     }
 }
 
@@ -1263,6 +1481,54 @@ fn upload_asset(surface: &mut WallpaperSurface, asset: &Asset) -> Result<(), Err
                 .collect::<Vec<_>>();
             surface.upload_scene_images(&images).map_err(Error::from)
         }
+        Asset::Video(video) => {
+            let frame = video
+                .player
+                .warmup()
+                .ok_or_else(|| Error::Load("video produced no frame".to_owned()))?;
+            surface.upload_video(&yuv_of(&frame)).map_err(Error::from)
+        }
+        Asset::Gif(gif) => {
+            let frame = gif.player.frame_at(0.0);
+            let texture = DecodedTexture {
+                width: frame.width,
+                height: frame.height,
+                rgba: frame.rgba.clone(),
+            };
+            surface.upload(&texture).map_err(Error::from)
+        }
+    }
+}
+
+fn yuv_of(frame: &iris_video::DecodedVideoFrame) -> YuvFrame<'_> {
+    match &frame.picture {
+        iris_video::Picture::Yuv420 { y, u, v, matrix } => YuvFrame::Yuv420 {
+            y: borrowed_plane(y),
+            u: borrowed_plane(u),
+            v: borrowed_plane(v),
+            matrix: mapped_matrix(*matrix),
+        },
+        iris_video::Picture::Nv12 { y, uv, matrix } => YuvFrame::Nv12 {
+            y: borrowed_plane(y),
+            uv: borrowed_plane(uv),
+            matrix: mapped_matrix(*matrix),
+        },
+    }
+}
+
+fn borrowed_plane(plane: &iris_video::Plane) -> YuvPlane<'_> {
+    YuvPlane {
+        width: plane.width,
+        height: plane.height,
+        stride: plane.stride,
+        data: &plane.bytes,
+    }
+}
+
+fn mapped_matrix(matrix: iris_video::Matrix) -> YuvMatrix {
+    match matrix {
+        iris_video::Matrix::Bt601 => YuvMatrix::Bt601,
+        iris_video::Matrix::Bt709 => YuvMatrix::Bt709,
     }
 }
 

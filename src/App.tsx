@@ -198,6 +198,9 @@ function App() {
         pause_on_fullscreen: active.pauseOnFullscreen,
         pause_on_game: active.pauseOnGame,
         battery_fps: battery,
+        render_scale: active.renderScale,
+        battery_static: active.batteryStatic,
+        gpu_preference: active.gpuPreference,
       };
 
       setSettings((current) => ({

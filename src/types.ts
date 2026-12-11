@@ -48,6 +48,9 @@ export interface WallpaperConfig {
   pause_on_fullscreen: boolean;
   pause_on_game: boolean;
   battery_fps?: number | null;
+  render_scale?: number;
+  battery_static?: boolean;
+  gpu_preference?: "auto" | "discrete" | "integrated";
 }
 
 export interface ImportedMedia {

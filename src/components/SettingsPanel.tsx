@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
+import { openPath } from "@tauri-apps/plugin-opener";
 import {
   autostartStatus,
+  daemonLogDir,
   defaultLibraryPath,
   errorText,
   gnomeExtensionStatus,
@@ -40,6 +42,18 @@ const SCALE_OPTIONS: { value: ScaleMode; label: string }[] = [
   { value: "fit", label: "Fit" },
   { value: "stretch", label: "Stretch" },
   { value: "center", label: "Center" },
+];
+
+const RENDER_SCALE_PRESETS = [
+  { label: "100%", value: 1 },
+  { label: "75%", value: 0.75 },
+  { label: "50%", value: 0.5 },
+];
+
+const GPU_OPTIONS: { value: ManagerSettings["gpuPreference"]; label: string }[] = [
+  { value: "auto", label: "Auto" },
+  { value: "discrete", label: "Discrete" },
+  { value: "integrated", label: "Integrated" },
 ];
 
 const FPS_PRESETS = [
@@ -374,6 +388,45 @@ export function SettingsPanel({
 
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
+            <span className="block text-xs font-medium text-muted-foreground">Render scale</span>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {RENDER_SCALE_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => patch({ renderScale: preset.value })}
+                  className={`h-8 rounded-[var(--radius-sm)] border px-2.5 tabular-nums text-xs font-medium transition-colors ${
+                    settings.renderScale === preset.value
+                      ? "border-primary bg-primary-tint text-primary-ink"
+                      : "border-border bg-surface-1/70 text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Render scale: the window covers the screen, the picture renders smaller.
+            </p>
+          </div>
+          <div>
+            <span className="block text-xs font-medium text-muted-foreground">GPU</span>
+            <div className="mt-1.5">
+              <SegmentedControl
+                ariaLabel="GPU preference"
+                options={GPU_OPTIONS}
+                value={settings.gpuPreference}
+                onChange={(gpuPreference) => patch({ gpuPreference })}
+              />
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Applies when the daemon opens its device. Auto prefers the discrete GPU.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div>
             <label htmlFor="settings-fps-cap" className="block text-xs font-medium text-muted-foreground">
               Frame rate cap (1–1000 or empty for uncapped)
             </label>
@@ -435,6 +488,12 @@ export function SettingsPanel({
         </div>
 
         <div className="divide-y divide-border border-t border-border pt-2">
+          <Switch
+            label="Hold the last frame on battery"
+            description="Stop presenting on battery and keep the last frame, instead of a low frame cap"
+            checked={settings.batteryStatic}
+            onChange={(batteryStatic) => patch({ batteryStatic })}
+          />
           <Switch
             label="Pause when fullscreen window is active"
             description="Suspend wallpaper rendering while watching fullscreen video or presentations"
@@ -584,6 +643,25 @@ export function SettingsPanel({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void (async () => {
+                  try {
+                    const dir = await daemonLogDir();
+                    await openPath(dir);
+                  } catch (err) {
+                    onNotify("error", "Could not open the log folder", errorText(err));
+                  }
+                })();
+              }}
+            >
+              <IconFolder size={13} />
+              <span>Open log folder</span>
+            </Button>
+          </div>
           <Button
             variant="secondary"
             size="sm"

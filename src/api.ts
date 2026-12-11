@@ -60,6 +60,10 @@ export function defaultLibraryPath(): Promise<string> {
   return invoke<string>("default_library_path");
 }
 
+export function daemonLogDir(): Promise<string> {
+  return invoke<string>("daemon_log_dir");
+}
+
 export interface LibraryThumb {
   path: string;
   preview_data_url: string | null;

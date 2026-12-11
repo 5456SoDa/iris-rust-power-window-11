@@ -13,7 +13,7 @@ mod surface;
 mod uniform;
 mod yuv;
 
-pub use context::RenderContext;
+pub use context::{GpuPreference, RenderContext};
 pub use error::Error;
 pub use scene_draw::{
     pack_frame, DrawSpan, LayerBlend, SceneDraw, SceneUniforms, TelemetryFrame, TelemetryUniforms,

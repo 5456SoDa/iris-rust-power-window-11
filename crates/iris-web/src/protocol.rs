@@ -266,7 +266,7 @@ fn response(status: StatusCode, mime: &str, body: Vec<u8>) -> Response<Cow<'stat
     match Response::builder()
         .status(status)
         .header(CONTENT_TYPE, mime)
-        .header(ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .header(ACCESS_CONTROL_ALLOW_ORIGIN, "iris://wallpaper")
         .body(Cow::Owned(body))
     {
         Ok(response) => response,
@@ -324,7 +324,7 @@ mod tests {
             page.headers()
                 .get(ACCESS_CONTROL_ALLOW_ORIGIN)
                 .and_then(|value| value.to_str().ok()),
-            Some("*")
+            Some("iris://wallpaper")
         );
 
         let script = asset.respond("iris://wallpaper/app.js");

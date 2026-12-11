@@ -1,29 +1,36 @@
 //! Video decode for wallpaper playback.
 //!
-//! Hardware decode is tried in order: VA-API, then CUDA / NVDEC. If neither
-//! device opens, the stream falls back to a software decoder. Frames leave
-//! this crate as YUV planes. The renderer owns the color conversion.
+//! Linux uses FFmpeg (VA-API / CUDA hardware decode, then software). Windows
+//! uses Media Foundation's Source Reader, which prefers an NV12 output type
+//! so a hardware transform can supply frames. Frames leave this crate as YUV
+//! planes. The renderer owns the color conversion.
 //!
-//! Unsafe FFmpeg calls stay in this crate. Each block documents what libav
-//! owns and how long the pointers live. The FFmpeg binding is Linux-only so a
-//! Windows check does not need a MinGW FFmpeg.
+//! GIFs do not go through a video decoder: [`GifPlayer`] on Windows splits a
+//! GIF into composed RGBA frames and the daemon uploads the frame that is due.
 
-#[cfg(target_os = "linux")]
 mod error;
-#[cfg(target_os = "linux")]
 mod frame;
+
 #[cfg(target_os = "linux")]
 mod session;
 
-#[cfg(target_os = "linux")]
+#[cfg(windows)]
+mod gif_player;
+#[cfg(windows)]
+mod mf_session;
+
 pub use error::Error;
-#[cfg(target_os = "linux")]
 pub use frame::{DecodedVideoFrame, Matrix, Picture, Plane};
+
 #[cfg(target_os = "linux")]
 pub use session::{HwBackend, PlaybackOptions, VideoInfo, VideoPlayer};
 
-/// `false` on targets that do not link FFmpeg.
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub use gif_player::{GifFrame, GifPlayer};
+#[cfg(windows)]
+pub use mf_session::{HwBackend, PlaybackOptions, VideoInfo, VideoPlayer};
+
+/// `true` where a video decoder is linked (Linux FFmpeg, Windows Media Foundation).
 pub fn supported() -> bool {
-    false
+    cfg!(any(target_os = "linux", windows))
 }

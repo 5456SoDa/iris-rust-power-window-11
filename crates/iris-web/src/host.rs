@@ -23,6 +23,35 @@ use crate::Bounds;
 static SOFTWARE: AtomicBool = AtomicBool::new(false);
 static PROFILE: AtomicU64 = AtomicU64::new(1);
 
+/// A web wallpaper may only load its own files. Every other scheme
+/// (`http`, `https`, `file`, `ftp`, `data` beyond the entry page) is denied:
+/// no internet, no local files, no popups, no downloads.
+fn is_wallpaper_url(url: &str) -> bool {
+    url.starts_with("iris://wallpaper/") || url.starts_with("http://127.0.0.1:")
+}
+
+#[cfg(test)]
+mod sandbox_tests {
+    use super::is_wallpaper_url;
+
+    #[test]
+    fn only_own_files_pass() {
+        assert!(is_wallpaper_url("iris://wallpaper/index.html"));
+        assert!(is_wallpaper_url("http://127.0.0.1:8765/1/index.html"));
+        for url in [
+            "https://example.com/x.js",
+            "http://example.com/",
+            "file:///C:/Windows/win.ini",
+            "ftp://files.example/",
+            "data:text/html,hi",
+            "javascript:alert(1)",
+            "iris://other/index.html",
+        ] {
+            assert!(!is_wallpaper_url(url), "{url}");
+        }
+    }
+}
+
 struct ProfileCleanup(PathBuf);
 
 impl Drop for ProfileCleanup {
@@ -277,6 +306,10 @@ mod platform {
             if let Err(err) = self.window.attach_desktop() {
                 tracing::warn!("workerw reattach: {err}");
             }
+            // attach_desktop reparents the mother window onto the new
+            // WorkerW; lay the WebView2 child out again at (0, 0).
+            let (width, height) = self.window.size();
+            place_hwnd(self.hwnd, width, height);
         }
     }
 
@@ -423,6 +456,9 @@ fn webview_builder<'a>(
         .with_custom_protocol(SCHEME.to_owned(), move |_id, request| {
             root.respond(&request.uri().to_string())
         })
+        .with_navigation_handler(|url: String| is_wallpaper_url(&url))
+        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+        .with_download_started_handler(|_, _| false)
         .with_url(entry)
         .with_ipc_handler(|request| {
             tracing::debug!("web ipc: {}", request.body());

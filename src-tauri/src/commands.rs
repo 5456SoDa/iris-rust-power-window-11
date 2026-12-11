@@ -1068,3 +1068,9 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 }
+
+/// Folder holding the daemon's daily log files.
+#[tauri::command]
+pub fn daemon_log_dir() -> String {
+    iris_core::log_dir().display().to_string()
+}

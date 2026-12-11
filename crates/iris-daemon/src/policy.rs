@@ -144,6 +144,9 @@ mod tests {
             pause_on_fullscreen: true,
             pause_on_game: false,
             battery_fps: battery,
+            render_scale: 1.0,
+            battery_static: false,
+            gpu_preference: iris_core::GpuPreference::Auto,
         }
     }
 

@@ -37,6 +37,7 @@ const CLASS_NAME: &[u16] = &[
 
 static DISPLAY_CHANGED: AtomicBool = AtomicBool::new(false);
 static EXPLORER_RESTARTED: AtomicBool = AtomicBool::new(false);
+static PENDING_DISPLAY: AtomicBool = AtomicBool::new(false);
 static CLASS_INSTANCE: OnceLock<isize> = OnceLock::new();
 static TASKBAR_CREATED_MSG: OnceLock<u32> = OnceLock::new();
 
@@ -133,6 +134,22 @@ impl DesktopWindow {
             hwnd: self.hwnd,
             hinstance: self.hinstance,
         }
+    }
+
+    /// Current window size in physical pixels (the rect, not DPI scaled).
+    #[allow(unsafe_code)]
+    pub fn size(&self) -> (u32, u32) {
+        use windows::Win32::Foundation::{HWND, RECT};
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+        let hwnd = HWND(self.hwnd as *mut core::ffi::c_void);
+        let mut rect = RECT::default();
+        // SAFETY: `hwnd` is this window's own handle.
+        if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok() {
+            let w = (rect.right - rect.left).max(0) as u32;
+            let h = (rect.bottom - rect.top).max(0) as u32;
+            return (w.max(1), h.max(1));
+        }
+        (1, 1)
     }
 
     /// Reparent onto the WorkerW behind the desktop icons.
@@ -247,13 +264,24 @@ pub fn pump_messages() -> PumpEvent {
             let _ = DispatchMessageW(std::ptr::addr_of!(message));
         }
     }
-    if EXPLORER_RESTARTED.swap(false, Ordering::Relaxed) {
-        PumpEvent::ExplorerRestart
-    } else if DISPLAY_CHANGED.swap(false, Ordering::Relaxed) {
-        PumpEvent::DisplayChange
-    } else {
-        PumpEvent::None
+    pump_pending()
+}
+
+/// Consume one pending event. Explorer restart is reported first, but a
+/// display change arriving in the same drain stays queued for the next tick
+/// instead of being lost.
+fn pump_pending() -> PumpEvent {
+    if PENDING_DISPLAY.swap(false, Ordering::Relaxed) {
+        return PumpEvent::DisplayChange;
     }
+    if EXPLORER_RESTARTED.swap(false, Ordering::Relaxed) {
+        PENDING_DISPLAY.store(true, Ordering::Relaxed);
+        return PumpEvent::ExplorerRestart;
+    }
+    if DISPLAY_CHANGED.swap(false, Ordering::Relaxed) {
+        return PumpEvent::DisplayChange;
+    }
+    PumpEvent::None
 }
 
 #[allow(unsafe_code)]

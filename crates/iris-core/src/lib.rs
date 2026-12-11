@@ -19,11 +19,12 @@ pub mod transport;
 pub use config::{named_pipe_path, DaemonConfig, IpcEndpoint, LogConfig};
 pub use error::Error;
 pub use ipc::{
-    FrameDecoder, IpcCall, IpcErrorBody, IpcRequest, IpcResponse, MonitorInfo, MonitorTarget,
-    Playback, RequestId, ResponseBody, RunState, ScaleMode, TelemetryReport, WallpaperConfig,
-    WallpaperSource, WallpaperStatus, JSONRPC_VERSION, MAX_FRAME_BYTES, PROTOCOL_VERSION,
+    FrameDecoder, GpuPreference, IpcCall, IpcErrorBody, IpcRequest, IpcResponse, MonitorInfo,
+    MonitorTarget, Playback, RequestId, ResponseBody, RunState, ScaleMode, TelemetryReport,
+    WallpaperConfig, WallpaperSource, WallpaperStatus, JSONRPC_VERSION, MAX_FRAME_BYTES,
+    PROTOCOL_VERSION,
 };
-pub use logging::init as init_logging;
+pub use logging::{init as init_logging, log_dir, log_file};
 #[cfg(unix)]
 pub use transport::bind_unix;
 #[cfg(windows)]

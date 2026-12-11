@@ -21,6 +21,11 @@ export interface ManagerSettings {
   rate: number;
   fpsCap: string;
   batteryFps: string;
+  /** 0.5–1.0 render fraction. The window covers the output. */
+  renderScale: number;
+  /** On battery keep the last frame instead of lowering the frame rate. */
+  batteryStatic: boolean;
+  gpuPreference: "auto" | "discrete" | "integrated";
   pauseOnFullscreen: boolean;
   pauseOnGame: boolean;
   audioReactive: boolean;
@@ -129,6 +134,9 @@ export const defaultSettings: ManagerSettings = {
   rate: 1,
   fpsCap: "",
   batteryFps: "15",
+  renderScale: 1,
+  batteryStatic: false,
+  gpuPreference: "auto",
   pauseOnFullscreen: true,
   pauseOnGame: true,
   audioReactive: false,
@@ -192,6 +200,19 @@ export function loadSettings(): ManagerSettings {
     }
     if (!Number.isFinite(next.volume) || next.volume < 0 || next.volume > 1) {
       next.volume = 1;
+    }
+    if (!Number.isFinite(next.renderScale) || next.renderScale < 0.5 || next.renderScale > 1) {
+      next.renderScale = 1;
+    }
+    if (typeof next.batteryStatic !== "boolean") {
+      next.batteryStatic = false;
+    }
+    if (
+      next.gpuPreference !== "auto" &&
+      next.gpuPreference !== "discrete" &&
+      next.gpuPreference !== "integrated"
+    ) {
+      next.gpuPreference = "auto";
     }
     if (typeof next.accentColor !== "string" || (next.accentColor && !isHexColour(next.accentColor))) {
       next.accentColor = "";

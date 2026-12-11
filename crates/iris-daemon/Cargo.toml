@@ -30,6 +30,7 @@ iris-video = { path = "../iris-video" }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 iris-backend-windows = { path = "../iris-backend-windows" }
+iris-video = { path = "../iris-video" }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 
 [lints.rust]

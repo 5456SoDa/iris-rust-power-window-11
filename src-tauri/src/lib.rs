@@ -43,6 +43,7 @@ pub fn run() {
             commands::get_telemetry_command,
             commands::autostart_status,
             commands::set_autostart,
+            commands::daemon_log_dir,
             gnome::gnome_extension_status,
             gnome::install_gnome_extension,
             import_url::import_media_url,
