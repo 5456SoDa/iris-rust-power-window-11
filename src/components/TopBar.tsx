@@ -1,6 +1,7 @@
 import type { MonitorInfo, MonitorTarget, PageId, TelemetryReport } from "../types";
 import { targetKey, targetLabel, targetsEqual } from "../types";
 import { IconDisplay, IconMenu, IconPlay } from "./ui/Icons";
+import { t, type Language, type TranslationKey } from "../i18n";
 import { Button } from "./ui/Primitives";
 
 interface TopBarProps {
@@ -14,14 +15,15 @@ interface TopBarProps {
   onApply: () => void;
   onOpenMobileNav: () => void;
   onOpenDisplays: () => void;
+  language: Language;
 }
 
-const pageTitles: Record<PageId, { title: string; hint: string }> = {
-  library: { title: "Library", hint: "Local packages, scenes, videos, and images" },
-  displays: { title: "Displays & Telemetry", hint: "Output topology and compositor health" },
-  playlist: { title: "Playlist & Rotation", hint: "Automated schedule and recent queue" },
-  import: { title: "Import from URL", hint: "Download direct image or video media" },
-  settings: { title: "Settings", hint: "Playback policy, power caps, and desktop integration" },
+const pageTitles: Record<PageId, { title: TranslationKey; hint: TranslationKey }> = {
+  library: { title: "page.library.title", hint: "page.library.hint" },
+  displays: { title: "page.displays.title", hint: "page.displays.hint" },
+  playlist: { title: "page.playlist.title", hint: "page.playlist.hint" },
+  import: { title: "page.import.title", hint: "page.import.hint" },
+  settings: { title: "page.settings.title", hint: "page.settings.hint" },
 };
 
 export function TopBar({
@@ -35,6 +37,7 @@ export function TopBar({
   onApply,
   onOpenMobileNav,
   onOpenDisplays,
+  language,
 }: TopBarProps) {
   const meta = pageTitles[page];
 
@@ -54,10 +57,10 @@ export function TopBar({
         </button>
         <div className="min-w-0">
           <h1 className="truncate text-base font-semibold tracking-tight text-foreground">
-            {meta.title}
+            {t(language, meta.title)}
           </h1>
           <p className="hidden truncate text-xs text-muted-foreground sm:block">
-            {meta.hint}
+            {t(language, meta.hint)}
           </p>
         </div>
       </div>
@@ -79,7 +82,7 @@ export function TopBar({
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              All displays
+$1{t(language, "top.allDisplays")}
             </button>
             {monitors.map((monitor) => {
               const target: MonitorTarget = { kind: "connector", name: monitor.connector };
@@ -144,11 +147,11 @@ export function TopBar({
             {telemetry.fullscreen ? (
               <span className="inline-flex items-center gap-1 font-medium text-warning">
                 <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
-                Fullscreen
+$1{t(language, "top.fullscreen")}
               </span>
             ) : telemetry.on_battery ? (
               <span className="tabular-nums text-muted-foreground">
-                Bat {Math.round(telemetry.battery * 100)}%
+                {t(language, "top.battery")} {Math.round(telemetry.battery * 100)}%
               </span>
             ) : null}
           </button>
@@ -164,7 +167,7 @@ export function TopBar({
           >
             <IconPlay size={14} />
             <span>
-              {applyPending ? "Applying..." : `Apply to ${targetLabel(scope)}`}
+              {applyPending ? t(language, "top.applying") : `${t(language, "top.applyTo")} ${targetLabel(scope)}`}
             </span>
           </Button>
         ) : null}

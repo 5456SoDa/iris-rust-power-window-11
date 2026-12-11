@@ -5,7 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use iris_core::{
-    MonitorInfo, MonitorTarget, TelemetryReport, WallpaperConfig, WallpaperSource, WallpaperStatus,
+    MonitorInfo, MonitorTarget, PlaylistStatus, TelemetryReport, WallpaperConfig,
+    WallpaperSource, WallpaperStatus,
 };
 use iris_pkg::{ImageKind, MipContent, Package, Project, Scene, Texture};
 use serde::Serialize;
@@ -158,6 +159,52 @@ pub async fn set_paused_command(
         client.resume(target).await
     };
     result.map_err(|err| err.to_string())
+}
+
+/// Replace the daemon rotation list. Paths are made absolute first.
+#[tauri::command]
+pub async fn set_playlist_command(
+    client: State<'_, DaemonClient>,
+    target: MonitorTarget,
+    items: Vec<WallpaperConfig>,
+    interval_secs: u64,
+    shuffle: bool,
+    enabled: bool,
+) -> Result<PlaylistStatus, String> {
+    let items = items
+        .into_iter()
+        .map(|mut config| {
+            config.target = target.clone();
+            config.source = absolute_source(config.source);
+            config
+        })
+        .collect();
+    owned(&client)
+        .set_playlist(items, interval_secs, shuffle, enabled)
+        .await
+        .map_err(|err| err.to_string())
+}
+
+/// Advance the daemon playlist now.
+#[tauri::command]
+pub async fn advance_playlist_command(
+    client: State<'_, DaemonClient>,
+) -> Result<PlaylistStatus, String> {
+    owned(&client)
+        .advance_playlist()
+        .await
+        .map_err(|err| err.to_string())
+}
+
+/// Current daemon playlist state.
+#[tauri::command]
+pub async fn get_playlist_command(
+    client: State<'_, DaemonClient>,
+) -> Result<PlaylistStatus, String> {
+    owned(&client)
+        .get_playlist()
+        .await
+        .map_err(|err| err.to_string())
 }
 
 /// Read a `.pkg`, scene folder, or image and return metadata plus a thumbnail.

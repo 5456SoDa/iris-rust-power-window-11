@@ -95,6 +95,24 @@ pub(crate) fn probe_fullscreen() -> bool {
     }
 }
 
+/// Per-output coverage from the same foreground probe.
+///
+/// `outputs` are the daemon's monitor rectangles in daemon order. The result
+/// has one entry per output: `true` when the foreground window covers that
+/// output (a borderless popup counts at 90%). On non-Windows platforms every
+/// entry falls back to the global probe result.
+pub fn probe_covered(outputs: &[PixelRect]) -> Vec<bool> {
+    #[cfg(windows)]
+    {
+        return probe_windows_covered(outputs);
+    }
+    #[cfg(not(windows))]
+    {
+        let active = probe_linux();
+        outputs.iter().map(|_| active).collect()
+    }
+}
+
 #[cfg(not(windows))]
 fn probe_linux() -> bool {
     let Some(sock) = std::env::var_os("SWAYSOCK") else {
@@ -203,6 +221,46 @@ fn probe_windows() -> bool {
         height: info.rcMonitor.bottom.saturating_sub(info.rcMonitor.top),
     };
     covers_output(foreground, output, popup)
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn probe_windows_covered(outputs: &[PixelRect]) -> Vec<bool> {
+    let fallback = outputs.iter().map(|_| false).collect::<Vec<_>>();
+    if outputs.is_empty() {
+        return fallback;
+    }
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindowVisible,
+        GWL_STYLE, WS_POPUP,
+    };
+    // SAFETY: same foreground contract as probe_windows; a null handle is not queried.
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.is_invalid()
+        || unsafe { IsWindowVisible(hwnd) }.0 == 0
+        || unsafe { IsIconic(hwnd) }.0 != 0
+        || is_ignored_window(hwnd)
+    {
+        return fallback;
+    }
+    let mut window = windows::Win32::Foundation::RECT::default();
+    // SAFETY: hwnd is the live foreground window; window is a writable local RECT.
+    if unsafe { GetWindowRect(hwnd, &mut window) }.is_err() {
+        return fallback;
+    }
+    // SAFETY: GWL_STYLE reads style bits of the live foreground window.
+    let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) };
+    let popup = (style as u32) & WS_POPUP.0 != 0;
+    let foreground = PixelRect {
+        x: window.left,
+        y: window.top,
+        width: window.right.saturating_sub(window.left),
+        height: window.bottom.saturating_sub(window.top),
+    };
+    outputs
+        .iter()
+        .map(|output| covers_output(foreground, *output, popup))
+        .collect()
 }
 
 #[cfg(windows)]

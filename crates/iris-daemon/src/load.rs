@@ -15,11 +15,11 @@ use iris_video::{PlaybackOptions, VideoPlayer};
 use crate::error::Error;
 
 /// A wallpaper that is either a still image or a running video decoder.
+#[cfg(target_os = "linux")]
 pub(crate) enum Loaded {
     /// RGBA pixels.
     Still(DecodedTexture),
     /// Decode thread and ring buffer.
-    #[cfg(target_os = "linux")]
     Video(VideoPlayer),
 }
 
@@ -31,18 +31,6 @@ pub(crate) fn load_wallpaper(
 ) -> Result<Loaded, Error> {
     match source {
         WallpaperSource::Video { path } => Ok(Loaded::Video(VideoPlayer::open(path, options)?)),
-        other => Ok(Loaded::Still(load_source(other)?)),
-    }
-}
-
-/// Open `source`. Video is unsupported on this target and names the path.
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn load_wallpaper(source: &WallpaperSource) -> Result<Loaded, Error> {
-    match source {
-        WallpaperSource::Video { path } => Err(Error::Unsupported(format!(
-            "video is not supported: {}",
-            path.display()
-        ))),
         other => Ok(Loaded::Still(load_source(other)?)),
     }
 }

@@ -1,4 +1,7 @@
 import type { ScaleMode } from "./types";
+import type { Language } from "./i18n";
+
+export type { Language };
 
 export type ThemeMode = "light" | "dark" | "system";
 export type LibraryViewMode = "grid" | "list";
@@ -10,6 +13,7 @@ export interface SavedWallpaper {
 }
 
 export interface ManagerSettings {
+  language: Language;
   theme: ThemeMode;
   /** Hex accent colour. Empty means the built-in Iris violet. */
   accentColor: string;
@@ -124,6 +128,7 @@ export function onAccent(accent: string): string {
 const KEY = "iris.settings.v1";
 
 export const defaultSettings: ManagerSettings = {
+  language: "en",
   theme: "system",
   accentColor: "",
   libraryPath: "",
@@ -191,6 +196,9 @@ export function loadSettings(): ManagerSettings {
     }
     if (!Number.isFinite(next.playlistSeconds) || next.playlistSeconds < 5) {
       next.playlistSeconds = next.playlistMinutes * 60;
+    }
+    if (next.language !== "en" && next.language !== "th") {
+      next.language = "en";
     }
     if (next.libraryViewMode !== "grid" && next.libraryViewMode !== "list") {
       next.libraryViewMode = "grid";

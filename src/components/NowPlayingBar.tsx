@@ -9,6 +9,7 @@ import {
   IconVolume,
 } from "./ui/Icons";
 import { Badge, Button } from "./ui/Primitives";
+import { t } from "../i18n";
 
 interface NowPlayingBarProps {
   scope: MonitorTarget;
@@ -50,43 +51,33 @@ export function NowPlayingBar({
   const isPaused = status?.state === "paused";
   const isFailed = status?.state === "failed";
   const isPlaying = status?.state === "playing";
-  const activeTitle = status ? wallpaperDisplayTitle(status.id) : "No wallpaper assigned";
+  const activeTitle = status ? wallpaperDisplayTitle(status.id) : t(settings.language, "now.noWallpaper");
 
   return (
     <footer className="glass-chrome flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-2.5 lg:px-6">
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
           {isFailed ? (
-            <Badge tone="danger" dot>
-              Failed
-            </Badge>
+            <Badge tone="danger" dot>{t(settings.language, "now.failed")}</Badge>
           ) : isPaused ? (
-            <Badge tone="warning" dot>
-              Paused
-            </Badge>
+            <Badge tone="warning" dot>{t(settings.language, "now.paused")}</Badge>
           ) : isPlaying ? (
-            <Badge tone="success" dot>
-              Playing
-            </Badge>
+            <Badge tone="success" dot>{t(settings.language, "now.playing")}</Badge>
           ) : (
-            <Badge tone="neutral">Idle</Badge>
+            <Badge tone="neutral">{t(settings.language, "now.idle")}</Badge>
           )}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <p className="truncate text-sm font-medium text-foreground" title={status?.id}>
                 {activeTitle}
               </p>
-              <span className="hidden text-xs text-muted-foreground sm:inline">
-                on {targetLabel(scope)}
-              </span>
+              <span className="hidden text-xs text-muted-foreground sm:inline">{t(settings.language, "now.on")} {targetLabel(scope)} </span>
               {scope.kind !== "all" ? (
                 <button
                   type="button"
                   onClick={onResetAllScope}
                   className="text-xs font-medium text-primary-ink hover:underline"
-                >
-                  Switch to All
-                </button>
+                >{t(settings.language, "now.switchAll")}</button>
               ) : null}
             </div>
             {status?.message ? (
@@ -99,10 +90,9 @@ export function NowPlayingBar({
               </p>
             ) : (
               <p className="hidden truncate tabular-nums text-xs text-muted-foreground sm:block">
-                Scale {settings.scale} · Rate {settings.rate}× ·{" "}
-                {settings.muted ? "Muted" : `Vol ${Math.round(settings.volume * 100)}%`}
+                {t(settings.language, "now.scale")} {settings.scale} · {t(settings.language, "now.rate")} {settings.rate}× ·{" "}{settings.muted ? t(settings.language, "now.muted") : `t(settings.language, "now.vol") ${Math.round(settings.volume * 100)}%`}
                 {playlistActive && countdownSeconds !== null
-                  ? ` · Next in ${formatClock(countdownSeconds)}`
+                  ? ` · ${t(settings.language, "now.nextIn")} ${formatClock(countdownSeconds)}`
                   : ""}
               </p>
             )}
@@ -119,7 +109,7 @@ export function NowPlayingBar({
           title={settings.muted ? "Audio muted" : `Volume ${Math.round(settings.volume * 100)}%`}
         >
           <IconVolume size={15} muted={settings.muted} />
-          <span className="hidden sm:inline">{settings.muted ? "Muted" : "Audio"}</span>
+          <span className="hidden sm:inline">{settings.muted ? t(settings.language, "now.muted") : t(settings.language, "now.audio")}</span>
         </Button>
 
         {playlistCount > 0 ? (
@@ -131,7 +121,7 @@ export function NowPlayingBar({
             title="Play next in playlist (Ctrl/Cmd + Right)"
           >
             <IconSkipNext size={14} />
-            <span>Next</span>
+            <span>{t(settings.language, "now.next")}</span>
           </Button>
         ) : null}
 
@@ -143,7 +133,7 @@ export function NowPlayingBar({
             onClick={onResume}
           >
             <IconPlay size={14} />
-            <span>Resume</span>
+            <span>{t(settings.language, "now.resume")}</span>
           </Button>
         ) : (
           <Button
@@ -153,7 +143,7 @@ export function NowPlayingBar({
             onClick={onPause}
           >
             <IconPause size={14} />
-            <span>Pause</span>
+            <span>{t(settings.language, "now.pause")}</span>
           </Button>
         )}
 
@@ -164,7 +154,7 @@ export function NowPlayingBar({
           onClick={onClear}
         >
           <IconStop size={14} />
-          <span>Clear</span>
+          <span>{t(settings.language, "now.clear")}</span>
         </Button>
       </div>
     </footer>

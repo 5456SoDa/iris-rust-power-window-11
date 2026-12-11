@@ -361,6 +361,82 @@ pub enum IpcCall {
     },
     /// Latest CPU, memory, network, and battery sample.
     GetTelemetry,
+    /// Replace the daemon-owned rotation list. The daemon owns the timer,
+    /// so rotation keeps working when the manager window is closed.
+    SetPlaylist {
+        /// Full wallpaper assignment per item. The daemon applies them as-is.
+        items: Vec<WallpaperConfig>,
+        /// Seconds between automatic advances.
+        interval_secs: u64,
+        /// Pick a random other item on each advance when true.
+        shuffle: bool,
+        /// Run the timer. When false the list is kept but nothing advances.
+        enabled: bool,
+    },
+    /// Advance to the next playlist item now. The result is [`ResponseBody::Playlist`].
+    AdvancePlaylist,
+    /// Current playlist state, including seconds until the next advance.
+    GetPlaylist,
+}
+
+/// Daemon-owned playlist state, reported to the manager and the tray.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaylistStatus {
+    /// Whether the rotation timer is running.
+    pub enabled: bool,
+    /// Number of items in the list.
+    pub count: usize,
+    /// Index of the item last applied from the list, when known.
+    pub current_index: Option<usize>,
+    /// Id of that item, when known.
+    pub current_id: Option<String>,
+    /// Seconds until the next automatic advance. `None` when disabled.
+    pub next_in_secs: Option<u64>,
+    /// Configured seconds between advances.
+    pub interval_secs: u64,
+}
+
+impl PlaylistStatus {
+    /// Empty, disabled status.
+    pub fn empty() -> Self {
+        Self {
+            enabled: false,
+            count: 0,
+            current_index: None,
+            current_id: None,
+            next_in_secs: None,
+            interval_secs: 0,
+        }
+    }
+}
+
+/// Next playlist index. Pure, so the daemon can be tested without a clock.
+///
+/// `random_pick` is consulted only when `shuffle` is true and there is more
+/// than one item; it must return an index in `0..length`.
+pub fn playlist_next_index(
+    length: usize,
+    current: Option<usize>,
+    shuffle: bool,
+    random_pick: impl Fn(usize) -> usize,
+) -> Option<usize> {
+    if length == 0 {
+        return None;
+    }
+    if length == 1 {
+        return Some(0);
+    }
+    match current {
+        None => Some(0),
+        Some(index) if shuffle => {
+            let mut pick = random_pick(length) % length;
+            if pick == index {
+                pick = (pick + 1) % length;
+            }
+            Some(pick)
+        }
+        Some(index) => Some((index + 1) % length),
+    }
 }
 
 /// Successful `result` bodies.
@@ -394,6 +470,9 @@ pub enum ResponseBody {
     },
     /// Answer to [`IpcCall::GetTelemetry`].
     Telemetry(TelemetryReport),
+    /// Answer to [`IpcCall::SetPlaylist`], [`IpcCall::AdvancePlaylist`],
+    /// and [`IpcCall::GetPlaylist`].
+    Playlist(PlaylistStatus),
 }
 
 /// One telemetry sample for the manager.
@@ -574,6 +653,26 @@ impl IpcRequest {
                 })
             }
             "get_telemetry" => Ok(IpcCall::GetTelemetry),
+            "set_playlist" => {
+                let parsed: PlaylistParams = parse_params(&self.method, params)?;
+                if parsed.interval_secs == 0 || parsed.interval_secs > 86_400 {
+                    return Err(Error::InvalidParams {
+                        method: "set_playlist".to_owned(),
+                        detail: "interval_secs must be between 1 and 86400".to_owned(),
+                    });
+                }
+                for item in &parsed.items {
+                    item.validate()?;
+                }
+                Ok(IpcCall::SetPlaylist {
+                    items: parsed.items,
+                    interval_secs: parsed.interval_secs,
+                    shuffle: parsed.shuffle,
+                    enabled: parsed.enabled,
+                })
+            }
+            "advance_playlist" => Ok(IpcCall::AdvancePlaylist),
+            "get_playlist" => Ok(IpcCall::GetPlaylist),
             other => Err(Error::UnknownMethod(other.to_owned())),
         }
     }
@@ -803,6 +902,16 @@ struct ClearParams {
 struct TargetParams {
     #[serde(default)]
     target: Option<MonitorTarget>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PlaylistParams {
+    items: Vec<WallpaperConfig>,
+    interval_secs: u64,
+    #[serde(default)]
+    shuffle: bool,
+    #[serde(default)]
+    enabled: bool,
 }
 
 #[derive(Debug, Deserialize)]

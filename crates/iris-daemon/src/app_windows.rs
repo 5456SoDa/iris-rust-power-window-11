@@ -15,8 +15,8 @@ use iris_backend_windows::{
 use iris_core::ipc::IpcErrorBody;
 use iris_core::{
     read_payload, write_bytes, FrameDecoder, IpcCall, IpcEndpoint, IpcRequest, IpcResponse,
-    MonitorInfo, MonitorTarget, RequestId, ResponseBody, RunState, ScaleMode,
-    WallpaperConfig, WallpaperSource, WallpaperStatus, PROTOCOL_VERSION,
+    playlist_next_index, MonitorInfo, MonitorTarget, PlaylistStatus, RequestId, ResponseBody,
+    RunState, ScaleMode, WallpaperConfig, WallpaperSource, WallpaperStatus, PROTOCOL_VERSION,
 };
 use iris_pkg::DecodedTexture;
 use iris_render::{DrawParams, RenderContext, SceneDraw, WallpaperSurface, YuvFrame, YuvMatrix, YuvPlane};
@@ -127,9 +127,21 @@ struct App {
     web_broadcast: Option<WallpaperConfig>,
     /// The last wallpaper that was saved and must come back after a restart.
     restore: Option<PendingRestore>,
+    /// Daemon-owned rotation list. The timer ticks here, so rotation keeps
+    /// working when the manager window is closed.
+    playlist: Option<PlaylistState>,
     /// Latest lock probe result, refreshed once a second.
     locked_now: bool,
     lock_checked_at: Instant,
+}
+
+struct PlaylistState {
+    items: Vec<WallpaperConfig>,
+    interval_secs: u64,
+    shuffle: bool,
+    enabled: bool,
+    current: Option<usize>,
+    next_due: Option<Instant>,
 }
 
 /// A saved wallpaper that is tried again until the desktop can show it.
@@ -216,15 +228,17 @@ async fn serve_async(
         webs: HashMap::new(),
         web_broadcast: None,
         restore: None,
+        playlist: None,
         locked_now: false,
         lock_checked_at: Instant::now(),
     };
+    app.sync_outputs();
     tracing::info!("listening on {name}");
 
     // At sign-in the desktop and Explorer may not exist yet, so a single apply
     // fails and the wallpaper would be lost. `restore_step` retries in `tick`.
     if restore_wallpaper {
-        app.restore = crate::desktop_bg::load_active().map(|config| PendingRestore {
+        app.restore = load_active().map(|config| PendingRestore {
             config,
             next: Instant::now(),
             attempts: 0,
@@ -354,7 +368,45 @@ impl App {
         }
     }
 
+    /// Monitor rectangles for the telemetry sampler. Called whenever the
+    /// monitor list changes so coverage is judged per output.
+    fn sync_outputs(&self) {
+        self.telemetry.set_outputs(
+            self.monitors
+                .iter()
+                .map(|monitor| iris_telemetry::PixelRect {
+                    x: monitor.x,
+                    y: monitor.y,
+                    width: monitor.width_px as i32,
+                    height: monitor.height_px as i32,
+                })
+                .collect(),
+        );
+    }
+
+    /// Coverage of one named output. Unknown output: global fallback.
+    fn output_covered(&self, device_name: &str, locked: bool) -> bool {
+        if locked {
+            return true;
+        }
+        let rect = self
+            .monitors
+            .iter()
+            .find(|monitor| monitor.device_name == device_name)
+            .map(|monitor| iris_telemetry::PixelRect {
+                x: monitor.x,
+                y: monitor.y,
+                width: monitor.width_px as i32,
+                height: monitor.height_px as i32,
+            });
+        match rect {
+            Some(rect) => self.telemetry.is_output_covered(rect),
+            None => self.telemetry.is_fullscreen_app_active(),
+        }
+    }
+
     fn tick(&mut self) {
+        self.playlist_step();
         self.restore_step();
         match pump_messages() {
             PumpEvent::DisplayChange => self.hotplug(),
@@ -446,13 +498,19 @@ impl App {
     }
 
     fn apply_context(&mut self) {
-        // A locked screen is not visible, so the wallpaper sleeps as well.
-        let fullscreen = self.telemetry.is_fullscreen_app_active() || self.locked();
+        // A locked screen is not visible, so every wallpaper sleeps. A
+        // fullscreen window only pauses the output it actually covers.
+        let locked = self.locked();
         let daemon_fullscreen = self.pause_on_fullscreen;
         let daemon_game = self.pause_on_game;
-        for slot in self.slots.values_mut() {
+        let names: Vec<String> = self.slots.keys().cloned().collect();
+        for name in names {
+            let covered = self.output_covered(&name, locked);
+            let Some(slot) = self.slots.get_mut(&name) else {
+                continue;
+            };
             let want =
-                crate::policy::want_pause(daemon_fullscreen, daemon_game, &slot.config, fullscreen);
+                crate::policy::want_pause(daemon_fullscreen, daemon_game, &slot.config, covered);
             let playing = slot.state == RunState::Playing;
             match crate::policy::context_step(slot.user_paused, slot.auto_paused, playing, want) {
                 crate::policy::ContextStep::Hold => {}
@@ -478,11 +536,104 @@ impl App {
 
     fn sync_webs(&mut self) {
         let locked = self.locked();
-        let fullscreen = self.telemetry.is_fullscreen_app_active() || locked;
         let daemon_fullscreen = self.pause_on_fullscreen;
         let daemon_game = self.pause_on_game;
-        for slot in self.webs.values_mut() {
-            crate::loader::apply_policy(slot, fullscreen, daemon_fullscreen, daemon_game);
+        let names: Vec<String> = self.webs.keys().cloned().collect();
+        for name in names {
+            let covered = self.output_covered(&name, locked);
+            if let Some(slot) = self.webs.get_mut(&name) {
+                crate::loader::apply_policy(slot, covered, daemon_fullscreen, daemon_game);
+            }
+        }
+    }
+
+    fn playlist_status(&self) -> PlaylistStatus {
+        match &self.playlist {
+            None => PlaylistStatus::empty(),
+            Some(state) => PlaylistStatus {
+                enabled: state.enabled && !state.items.is_empty(),
+                count: state.items.len(),
+                current_index: state.current,
+                current_id: state
+                    .current
+                    .and_then(|index| state.items.get(index))
+                    .map(|config| config.id.clone()),
+                next_in_secs: match (state.enabled, state.next_due) {
+                    (true, Some(due)) => Some(
+                        due.saturating_duration_since(Instant::now())
+                            .as_secs(),
+                    ),
+                    _ => None,
+                },
+                interval_secs: state.interval_secs,
+            },
+        }
+    }
+
+    fn set_playlist(
+        &mut self,
+        items: Vec<WallpaperConfig>,
+        interval_secs: u64,
+        shuffle: bool,
+        enabled: bool,
+    ) -> Result<ResponseBody, Error> {
+        let current = self
+            .playlist
+            .as_ref()
+            .and_then(|state| state.current)
+            .filter(|index| *index < items.len());
+        let next_due = if enabled && !items.is_empty() {
+            Some(Instant::now() + Duration::from_secs(interval_secs.max(1)))
+        } else {
+            None
+        };
+        self.playlist = Some(PlaylistState {
+            items,
+            interval_secs,
+            shuffle,
+            enabled,
+            current,
+            next_due,
+        });
+        Ok(ResponseBody::Playlist(self.playlist_status()))
+    }
+
+    fn advance_playlist(&mut self) -> Result<ResponseBody, Error> {
+        let Some(state) = self.playlist.as_mut() else {
+            return Ok(ResponseBody::Playlist(PlaylistStatus::empty()));
+        };
+        if state.items.is_empty() {
+            return Ok(ResponseBody::Playlist(self.playlist_status()));
+        }
+        let Some(index) = playlist_next_index(
+            state.items.len(),
+            state.current,
+            state.shuffle,
+            playlist_random_pick,
+        ) else {
+            return Ok(ResponseBody::Playlist(self.playlist_status()));
+        };
+        state.current = Some(index);
+        state.next_due = if state.enabled {
+            Some(Instant::now() + Duration::from_secs(state.interval_secs.max(1)))
+        } else {
+            None
+        };
+        let config = state.items[index].clone();
+        if let Err(err) = self.apply(config) {
+            tracing::warn!("playlist advance: {err}");
+        }
+        Ok(ResponseBody::Playlist(self.playlist_status()))
+    }
+
+    fn playlist_step(&mut self) {
+        let due = matches!(&self.playlist, Some(state)
+            if state.enabled
+                && state.next_due.is_some_and(|due| Instant::now() >= due));
+        if due {
+            if let Err(err) = self.advance_playlist() {
+                tracing::warn!("playlist timer: {err}");
+            }
         }
     }
 
@@ -564,6 +715,7 @@ impl App {
             }
         }
         self.monitors = monitors;
+        self.sync_outputs();
         if let Some(config) = self.web_broadcast.clone() {
             self.hotplug_web(&config);
             return;
@@ -639,12 +791,21 @@ impl App {
             IpcCall::GetTelemetry => Ok(ResponseBody::Telemetry(crate::policy::report(
                 &self.telemetry,
             ))),
+            IpcCall::SetPlaylist {
+                items,
+                interval_secs,
+                shuffle,
+                enabled,
+            } => self.set_playlist(items, interval_secs, shuffle, enabled),
+            IpcCall::AdvancePlaylist => self.advance_playlist(),
+            IpcCall::GetPlaylist => Ok(ResponseBody::Playlist(self.playlist_status())),
             _ => Err(Error::Unsupported("unsupported ipc call".to_owned())),
         }
     }
 
     fn list_monitors(&mut self) -> Result<ResponseBody, Error> {
         self.monitors = enumerate_monitors()?;
+        self.sync_outputs();
         let monitors = self
             .monitors
             .iter()
@@ -701,52 +862,9 @@ impl App {
     }
 
     fn apply(&mut self, config: WallpaperConfig) -> Result<ResponseBody, Error> {
-        if is_animated_source(&config) {
-            let monitors = self.web_monitors(&config.target)?;
-            if matches!(config.target, MonitorTarget::All) {
-                self.broadcast = None;
-                self.web_broadcast = Some(config.clone());
-                self.slots.clear();
-                self.gpu = None;
-                self.webs.clear();
-            }
-            let mut failure = None;
-            for monitor in monitors {
-                match animated_project(&monitor.device_name, &config) {
-                    Ok(project) => {
-                        if let Err(err) = self.apply_web_one(&monitor, &config, &project) {
-                            tracing::warn!("web apply {}: {err}", monitor.device_name);
-                            if failure.is_none() {
-                                failure = Some(err);
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        if failure.is_none() {
-                            failure = Some(err);
-                        }
-                    }
-                }
-            }
-            let note = crate::loader::NOTE_PLAYING;
-            for slot in self.webs.values_mut() {
-                if slot.state == RunState::Playing {
-                    slot.message = Some(note.to_owned());
-                }
-            }
-            return match failure {
-                Some(err) => Err(err),
-                None => {
-                    if let Err(err) = crate::desktop_bg::save_active(&config) {
-                        tracing::warn!("save wallpaper: {err}");
-                    }
-                    Ok(ResponseBody::Ack)
-                }
-            };
-        }
         if let Some(project) = crate::loader::web_project(&config.source)? {
             let result = self.apply_web(config.clone(), project)?;
-            if let Err(err) = crate::desktop_bg::save_active(&config) {
+            if let Err(err) = save_active(&config) {
                 tracing::warn!("save wallpaper: {err}");
             }
             return Ok(result);
@@ -777,7 +895,7 @@ impl App {
         match failure {
             Some(err) => Err(err),
             None => {
-                if let Err(err) = crate::desktop_bg::save_active(&config) {
+                if let Err(err) = save_active(&config) {
                     tracing::warn!("save wallpaper: {err}");
                 }
                 Ok(ResponseBody::Ack)
@@ -876,20 +994,16 @@ impl App {
     }
 
     fn hotplug_web(&mut self, config: &WallpaperConfig) {
-        let project = if !is_animated_source(config) {
-            match crate::loader::web_project(&config.source) {
-                Ok(Some(project)) => Some(project),
-                Ok(None) => {
-                    tracing::warn!("hotplug web source is no longer a web wallpaper");
-                    return;
-                }
-                Err(err) => {
-                    tracing::warn!("hotplug web: {err}");
-                    return;
-                }
+        let project = match crate::loader::web_project(&config.source) {
+            Ok(Some(project)) => project,
+            Ok(None) => {
+                tracing::warn!("hotplug web source is no longer a web wallpaper");
+                return;
             }
-        } else {
-            None
+            Err(err) => {
+                tracing::warn!("hotplug web: {err}");
+                return;
+            }
         };
         let fresh: Vec<DisplayMonitor> = self
             .monitors
@@ -901,17 +1015,7 @@ impl App {
             .cloned()
             .collect();
         for monitor in fresh {
-            let per_monitor = match &project {
-                Some(project) => project.clone(),
-                None => match animated_project(&monitor.device_name, config) {
-                    Ok(project) => project,
-                    Err(err) => {
-                        tracing::warn!("hotplug {}: {err}", monitor.device_name);
-                        continue;
-                    }
-                },
-            };
-            if let Err(err) = self.apply_web_one(&monitor, config, &per_monitor) {
+            if let Err(err) = self.apply_web_one(&monitor, config, &project) {
                 tracing::warn!("hotplug {}: {err}", monitor.device_name);
             }
         }
@@ -1055,7 +1159,7 @@ impl App {
             self.gpu = None;
         }
         if self.slots.is_empty() && self.webs.is_empty() {
-            crate::desktop_bg::forget_active();
+            forget_active();
         }
         Ok(ResponseBody::Ack)
     }
@@ -1336,31 +1440,15 @@ enum Prep {
     Scene(iris_scene::Tick),
 }
 
-fn is_animated_source(_config: &WallpaperConfig) -> bool {
-    // Video and GIF no longer go through WebView2 on Windows: Media
-    // Foundation decodes to wgpu (Asset::Video) and the GIF frames are
-    // uploaded directly (Asset::Gif). WebView2 serves web wallpapers only.
-    false
-}
-
-fn animated_project(
-    slot_key: &str,
-    config: &WallpaperConfig,
-) -> Result<iris_web::WebProject, Error> {
-    let path = match &config.source {
-        WallpaperSource::Video { path } => path.as_path(),
-        WallpaperSource::Image { path } if is_gif(path) => path.as_path(),
-        _ => {
-            return Err(Error::Load(
-                "animated_project called on non-animated source".to_owned(),
-            ));
-        }
-    };
-    if is_gif(path) {
-        crate::desktop_bg::gif_project(slot_key, path, config)
-    } else {
-        crate::desktop_bg::video_project(slot_key, path, config)
+fn playlist_random_pick(length: usize) -> usize {
+    if length == 0 {
+        return 0;
     }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|span| span.as_nanos() as u64)
+        .unwrap_or(0);
+    ((nanos ^ u64::from(std::process::id())) % length as u64) as usize
 }
 
 fn is_gif(path: &std::path::Path) -> bool {
@@ -1637,5 +1725,49 @@ mod tests {
         assert!(!needs_frame(true, RunState::Paused));
         assert!(!needs_frame(true, RunState::Failed));
         assert!(!needs_frame(false, RunState::Playing));
+    }
+}
+
+/// Windows copies of the saved-wallpaper state file (the Linux desktop_bg
+/// module, with its GNOME helpers, is not compiled on Windows).
+fn state_dir() -> PathBuf {
+    if let Some(path) = std::env::var_os("XDG_STATE_HOME").filter(|p| !p.is_empty()) {
+        return PathBuf::from(path).join("iris");
+    }
+    if let Some(path) = std::env::var_os("LOCALAPPDATA").filter(|p| !p.is_empty()) {
+        return PathBuf::from(path).join("iris").join("state");
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    home.join(".local").join("state").join("iris")
+}
+
+fn save_active(config: &WallpaperConfig) -> Result<(), Error> {
+    let path = state_dir().join("active-wallpaper.json");
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| Error::Io(err.to_string()))?;
+    }
+    let bytes = serde_json::to_vec_pretty(config)
+        .map_err(|err| Error::Load(format!("save wallpaper: {err}")))?;
+    let temporary = path.with_extension("json.tmp");
+    std::fs::write(&temporary, bytes).map_err(|err| Error::Io(err.to_string()))?;
+    std::fs::rename(&temporary, &path).map_err(|err| Error::Io(err.to_string()))?;
+    Ok(())
+}
+
+fn load_active() -> Option<WallpaperConfig> {
+    let path = state_dir().join("active-wallpaper.json");
+    let bytes = std::fs::read(&path).ok()?;
+    let config: WallpaperConfig = serde_json::from_slice(&bytes).ok()?;
+    config.validate().ok()?;
+    Some(config)
+}
+
+fn forget_active() {
+    let path = state_dir().join("active-wallpaper.json");
+    if path.is_file() {
+        let _ = std::fs::remove_file(&path);
     }
 }

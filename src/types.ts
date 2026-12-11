@@ -53,6 +53,15 @@ export interface WallpaperConfig {
   gpu_preference?: "auto" | "discrete" | "integrated";
 }
 
+export interface PlaylistStatus {
+  enabled: boolean;
+  count: number;
+  current_index: number | null;
+  current_id: string | null;
+  next_in_secs: number | null;
+  interval_secs: number;
+}
+
 export interface ImportedMedia {
   path: string;
   kind: string;

@@ -11,6 +11,7 @@
 mod app;
 #[cfg(target_os = "windows")]
 mod app_windows;
+#[cfg(not(target_os = "windows"))]
 mod desktop_bg;
 mod error;
 mod load;

@@ -9,6 +9,7 @@ import type {
   TelemetryReport,
   WallpaperConfig,
   ImportedMedia,
+  PlaylistStatus,
 } from "./types";
 
 export function errorText(err: unknown): string {
@@ -46,6 +47,30 @@ export function setPaused(target: MonitorTarget, paused: boolean): Promise<void>
 
 export function setPointer(x: number, y: number): Promise<void> {
   return invoke("set_pointer_command", { x, y });
+}
+
+export function setPlaylist(
+  target: MonitorTarget,
+  items: WallpaperConfig[],
+  intervalSecs: number,
+  shuffle: boolean,
+  enabled: boolean,
+): Promise<PlaylistStatus> {
+  return invoke<PlaylistStatus>("set_playlist_command", {
+    target,
+    items,
+    intervalSecs,
+    shuffle,
+    enabled,
+  });
+}
+
+export function advancePlaylist(): Promise<PlaylistStatus> {
+  return invoke<PlaylistStatus>("advance_playlist_command");
+}
+
+export function getPlaylist(): Promise<PlaylistStatus> {
+  return invoke<PlaylistStatus>("get_playlist_command");
 }
 
 export function inspectPackage(path: string): Promise<Inspection> {

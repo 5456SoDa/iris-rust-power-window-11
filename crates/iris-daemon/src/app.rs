@@ -17,8 +17,9 @@ use calloop::{EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction};
 use iris_backend_wayland::{BackendEvent, LayerGeometry, OutputSnapshot, Session, WaylandPump};
 use iris_core::ipc::IpcErrorBody;
 use iris_core::{
-    FrameDecoder, IpcCall, IpcRequest, IpcResponse, MonitorInfo, MonitorTarget, RequestId,
-    ResponseBody, RunState, ScaleMode, WallpaperConfig, WallpaperStatus, PROTOCOL_VERSION,
+    FrameDecoder, IpcCall, IpcRequest, IpcResponse, MonitorInfo, MonitorTarget, PlaylistStatus,
+    RequestId, ResponseBody, RunState, ScaleMode, WallpaperConfig, WallpaperStatus,
+    PROTOCOL_VERSION,
 };
 use iris_pkg::DecodedTexture;
 use iris_render::{
@@ -693,6 +694,13 @@ impl App {
             IpcCall::GetTelemetry => Ok(ResponseBody::Telemetry(crate::policy::report(
                 &self.telemetry,
             ))),
+            // Playlist rotation lives in the Windows daemon. Linux keeps the
+            // wire contract: report an empty, disabled list.
+            IpcCall::SetPlaylist { .. }
+            | IpcCall::AdvancePlaylist
+            | IpcCall::GetPlaylist => {
+                Ok(ResponseBody::Playlist(PlaylistStatus::empty()))
+            }
             _ => Err(Error::Unsupported("unsupported ipc call".to_owned())),
         }
     }

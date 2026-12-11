@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import type { ThemeMode } from "../settings";
 import type { PageId } from "../types";
+import { t, type Language } from "../i18n";
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -32,6 +33,7 @@ interface SidebarProps {
   playlistCount: number;
   playlistActive: boolean;
   theme: ThemeMode;
+  language: Language;
   onCycleTheme: () => void;
   onOpenShortcuts: () => void;
 }
@@ -70,6 +72,7 @@ export function Sidebar({
   playlistCount,
   playlistActive,
   theme,
+  language,
   onCycleTheme,
   onOpenShortcuts,
 }: SidebarProps) {
@@ -87,30 +90,30 @@ export function Sidebar({
 
   const groups: NavGroup[] = [
     {
-      label: "Workspace",
+      label: t(language, "nav.workspace"),
       items: [
-        { id: "library", label: "Library" },
+        { id: "library", label: t(language, "nav.library") },
         {
           id: "displays",
-          label: "Displays",
+          label: t(language, "nav.displays"),
           badge: displayCount > 0 ? String(displayCount) : undefined,
         },
         {
           id: "playlist",
-          label: "Playlist",
+          label: t(language, "nav.playlist"),
           badge: playlistCount > 0 ? String(playlistCount) : undefined,
           activeDot: playlistActive,
         },
-        { id: "import", label: "Import URL" },
+        { id: "import", label: t(language, "nav.import") },
       ],
     },
     {
-      label: "System",
-      items: [{ id: "settings", label: "Settings" }],
+      label: t(language, "nav.system"),
+      items: [{ id: "settings", label: t(language, "nav.settings") }],
     },
   ];
 
-  const themeLabel = theme === "system" ? "System theme" : theme === "dark" ? "Dark theme" : "Light theme";
+  const themeLabel = theme === "system" ? t(language, "nav.themeSystem") : theme === "dark" ? t(language, "nav.themeDark") : t(language, "nav.themeLight");
   const themeIcon = theme === "light" ? <IconSun size={16} /> : <IconMoon size={16} />;
 
   const railBody = (isMobileDrawer: boolean) => {
@@ -139,7 +142,7 @@ export function Sidebar({
                     Iris
                   </span>
                   <span className="block text-xs text-muted-foreground">
-                    Compositor studio
+                    {t(language, "nav.studio")}
                   </span>
                 </div>
               ) : null}
@@ -255,8 +258,8 @@ export function Sidebar({
             <div className="flex flex-col items-center gap-1.5">
               <button
                 type="button"
-                aria-label={daemonRunning ? "Engine connected" : "Reconnect engine daemon"}
-                title={daemonRunning ? "Engine connected" : "Daemon offline · click to reconnect"}
+                aria-label={daemonRunning ? t(language, "nav.engineConnected") : t(language, "nav.reconnectEngine")}
+                title={daemonRunning ? t(language, "nav.engineConnected") : t(language, "nav.reconnectEngine")}
                 onClick={onReconnect}
                 disabled={reconnecting}
                 className="flex size-9 items-center justify-center rounded-[var(--radius-md)] border border-border bg-card hover:bg-surface-2"
@@ -279,8 +282,8 @@ export function Sidebar({
               </button>
               <button
                 type="button"
-                aria-label="Keyboard shortcuts"
-                title="Keyboard shortcuts (?)"
+                aria-label={t(language, "nav.shortcut")}
+                title={t(language, "nav.shortcut")}
                 onClick={onOpenShortcuts}
                 className="flex size-9 items-center justify-center rounded-[var(--radius-md)] text-muted-foreground hover:bg-surface-2 hover:text-foreground"
               >
@@ -298,7 +301,7 @@ export function Sidebar({
                         daemonRunning ? "bg-success" : "bg-destructive"
                       }`}
                     />
-                    {daemonRunning ? "Engine ready" : "Engine offline"}
+                    {daemonRunning ? t(language, "nav.engineReady") : t(language, "nav.engineOffline")}
                   </span>
                   <button
                     type="button"
@@ -314,9 +317,9 @@ export function Sidebar({
                 <p className="mt-1 tabular-nums text-xs text-muted-foreground">
                   {daemonRunning
                     ? displayCount === 1
-                      ? "1 active display output"
-                      : `${displayCount} active display outputs`
-                    : "Start or reconnect iris-daemon"}
+                      ? t(language, "nav.activeDisplay")
+                      : `${displayCount} ${t(language, "nav.activeDisplays")}`
+                    : t(language, "nav.startDaemon")}
                 </p>
               </div>
 
@@ -332,8 +335,8 @@ export function Sidebar({
                 <button
                   type="button"
                   onClick={onOpenShortcuts}
-                  aria-label="Keyboard shortcuts"
-                  title="Keyboard shortcuts (?)"
+                  aria-label={t(language, "nav.shortcut")}
+                  title={t(language, "nav.shortcut")}
                   className="flex size-8 items-center justify-center rounded-[var(--radius-md)] text-muted-foreground hover:bg-surface-2 hover:text-foreground"
                 >
                   <IconKeyboard size={16} />

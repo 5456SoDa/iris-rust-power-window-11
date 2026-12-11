@@ -20,8 +20,8 @@ use windows::core::{PCWSTR, PROPVARIANT};
 use windows::Win32::Media::MediaFoundation::{
     IMFAttributes, IMFMediaType, IMFSample, IMFSourceReader, MFCreateAttributes,
     MFCreateMediaType, MFCreateSourceReaderFromURL, MFMediaType_Video,
-    MFStartup, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
-    MF_MT_SUBTYPE, MF_PD_DURATION, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
+    MFStartup, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE,     MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_MT_YUV_MATRIX,
+    MF_PD_DURATION, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
     MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED,
     MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_ERROR, MF_VERSION, MFVideoFormat_NV12,
 };
@@ -77,6 +77,7 @@ struct State {
     queue: VecDeque<DecodedVideoFrame>,
     paused: bool,
     stop: bool,
+    looping: bool,
     media_time: f64,
     error: Option<String>,
     info: Option<VideoInfo>,
@@ -114,17 +115,18 @@ pub struct VideoPlayer {
 }
 
 impl VideoPlayer {
-    pub fn open(path: &Path, _options: PlaybackOptions) -> Result<Self, Error> {
+    pub fn open(path: &Path, options: PlaybackOptions) -> Result<Self, Error> {
         let meta = std::fs::symlink_metadata(path)
             .map_err(|err| Error::open(path, err.to_string()))?;
         if !meta.file_type().is_file() {
             return Err(Error::open(path, "not a regular file"));
         }
         let shared = Arc::new(Shared {
-            state: Mutex::new(State {
+            state: Mutex::new(            State {
                 queue: VecDeque::new(),
                 paused: false,
                 stop: false,
+                looping: options.looping,
                 media_time: 0.0,
                 error: None,
                 info: None,
@@ -284,6 +286,19 @@ fn read_media_info(reader: &IMFSourceReader, stream: u32) -> Result<(u32, u32, f
     Ok((width, height, frame_rate.max(1.0), stride))
 }
 
+fn read_matrix(reader: &IMFSourceReader, stream: u32, height: u32) -> Matrix {
+    // MF_MT_YUV_MATRIX: 1 = BT.709, 2 = BT.601, 0/absent = unknown.
+    // Microsoft: unknown is BT.709 above 576 lines, BT.601 at or below.
+    match unsafe { reader.GetCurrentMediaType(stream) }
+        .and_then(|media| unsafe { media.GetUINT32(&MF_MT_YUV_MATRIX) })
+    {
+        Ok(2) => Matrix::Bt601,
+        Ok(1) => Matrix::Bt709,
+        _ if height > 576 => Matrix::Bt709,
+        _ => Matrix::Bt601,
+    }
+}
+
 fn set_nv12(reader: &IMFSourceReader, stream: u32) -> Result<(), String> {
     let mut native_size = 0u64;
     let mut native_rate = packed(30, 1);
@@ -363,17 +378,17 @@ fn decode_inner(path: &Path, shared: &Arc<Shared>) -> Result<(), String> {
             height,
             frame_rate,
             duration,
-            hardware: HwBackend::Hardware,
+            // Source Reader does not say whether a hardware MFT supplied the
+            // frames, so report Software rather than claim DXVA.
+            hardware: HwBackend::Software,
         });
         shared.wake.notify_all();
     }
 
-    let matrix = if height >= 720 {
-        Matrix::Bt709
-    } else {
-        Matrix::Bt601
-    };
+    let matrix = read_matrix(&reader, stream, height);
     let mut loop_offset = 0.0f64;
+    let mut last_pts = 0.0f64;
+    let frame_step = 1.0 / frame_rate.max(1.0);
 
     loop {
         {
@@ -423,6 +438,7 @@ fn decode_inner(path: &Path, shared: &Arc<Shared>) -> Result<(), String> {
         if let Some(sample) = sample {
             if let Ok(frame) = sample_to_frame(&sample, width, height, stride, matrix) {
                 let pts = (timestamp as f64 / TICKS_PER_SEC).max(0.0) + loop_offset;
+                last_pts = pts;
                 let mut state = lock(shared);
                 state.queue.push_back(DecodedVideoFrame {
                     pts,
@@ -435,12 +451,20 @@ fn decode_inner(path: &Path, shared: &Arc<Shared>) -> Result<(), String> {
         }
 
         if ended || failed {
-            loop_offset += duration.unwrap_or(0.0);
-            if duration.is_none() {
-                // Without a duration the next pass restarts media time at 0;
-                // the daemon clock stays monotonic, so frames read as due.
-                loop_offset = 0.0;
+            let looping = lock(shared).looping;
+            if !looping {
+                // Hold the last frame until the player is dropped.
+                loop {
+                    if lock(shared).stop {
+                        return Ok(());
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
             }
+            // Without a presentation duration, advance by the last frame
+            // time plus one frame step so PTS stays monotonic across loops.
+            let span = duration.unwrap_or(last_pts + frame_step - loop_offset);
+            loop_offset += span.max(frame_step);
             let restart = PROPVARIANT::from(0i64);
             let _ = unsafe {
                 reader.SetCurrentPosition(std::ptr::null(), &restart as *const PROPVARIANT)
@@ -484,9 +508,11 @@ fn copy_nv12(
     }
     let w = width as usize;
     let h = height as usize;
-    let chroma_h = h / 2;
+    // NV12 chroma has ceil(h/2) rows; odd heights carry one extra row.
+    let chroma_h = h.div_ceil(2);
+    let chroma_full = chroma_h;
     let row = (stride as usize).max(w);
-    let needed = row * h + row * chroma_h;
+    let needed = row * h + row * chroma_full;
     if available < needed {
         return Err(format!("short NV12 buffer: {available} < {needed}"));
     }
@@ -511,7 +537,7 @@ fn copy_nv12(
         },
         uv: Plane {
             width: width / 2,
-            height: height / 2,
+            height: height.div_ceil(2),
             stride: width as usize,
             bytes: uv_bytes,
         },

@@ -10,7 +10,7 @@ mod game_mode;
 mod metrics;
 mod power;
 
-pub use game_mode::{any_output_covered, coverage_ratio, sway_tree_is_fullscreen, PixelRect};
+pub use game_mode::{any_output_covered, coverage_ratio, covers_output, probe_covered, sway_tree_is_fullscreen, PixelRect};
 pub use metrics::{percent_unit, unit_interval, Hub, TelemetrySnapshot, DEFAULT_INTERVAL};
 pub use power::{net_unit, PowerSource, PowerState, NET_FULL_SCALE_BPS};
 

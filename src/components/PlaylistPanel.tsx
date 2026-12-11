@@ -13,6 +13,7 @@ import {
   IconTrash,
 } from "./ui/Icons";
 import { Badge, Button, EmptyState, Switch } from "./ui/Primitives";
+import { t } from "../i18n";
 
 interface PlaylistPanelProps {
   settings: ManagerSettings;
@@ -86,30 +87,30 @@ export function PlaylistPanel({
       <section className="glass-panel rounded-[var(--radius-lg)] border p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h2 className="text-base font-semibold text-foreground">Rotation schedule</h2>
+            <h2 className="text-base font-semibold text-foreground">{t(settings.language, "playlist.schedule")}</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Automatically cycle through wallpapers stored on this machine.
+              {t(settings.language, "playlist.scheduleHint")}
             </p>
           </div>
           {settings.playlistEnabled && countdownSeconds !== null ? (
             <Badge tone="success" dot>
-              <span className="tabular-nums">Next in {formatCountdown(countdownSeconds)}</span>
+              <span className="tabular-nums">{t(settings.language, "playlist.nextIn")} {formatCountdown(countdownSeconds)}</span>
             </Badge>
           ) : (
-            <Badge tone="neutral">Manual</Badge>
+            <Badge tone="neutral">{t(settings.language, "playlist.manual")}</Badge>
           )}
         </div>
 
         <div className="mt-4 divide-y divide-border">
           <Switch
-            label="Rotate automatically"
-            description="Advance to the next wallpaper whenever the interval elapses"
+            label={t(settings.language, "playlist.rotate")}
+            description={t(settings.language, "playlist.rotateHint")}
             checked={settings.playlistEnabled}
             onChange={(playlistEnabled) => patch({ playlistEnabled })}
           />
           <Switch
-            label="Shuffle order"
-            description="Choose a different random item on each transition"
+            label={t(settings.language, "playlist.shuffle")}
+            description={t(settings.language, "playlist.shuffleHint")}
             checked={settings.shufflePlaylist}
             onChange={(shufflePlaylist) => patch({ shufflePlaylist })}
           />
@@ -118,7 +119,7 @@ export function PlaylistPanel({
         <div className="mt-4 flex flex-wrap items-end justify-between gap-4 border-t border-border pt-4">
           <div className="space-y-2">
             <label htmlFor="playlist-seconds" className="block text-xs font-medium text-muted-foreground">
-              Interval between transitions (seconds)
+              {t(settings.language, "playlist.interval")}
             </label>
             <div className="flex flex-wrap items-center gap-1.5">
               <input
@@ -169,7 +170,7 @@ export function PlaylistPanel({
               onClick={() => current && enqueue(current)}
             >
               <IconPlus size={14} />
-              <span>Add selected</span>
+              <span>{t(settings.language, "playlist.addSelected")}</span>
             </Button>
             <Button
               variant="primary"
@@ -178,7 +179,7 @@ export function PlaylistPanel({
               onClick={onNext}
             >
               {settings.shufflePlaylist ? <IconShuffle size={14} /> : <IconSkipNext size={14} />}
-              <span>Next wallpaper</span>
+              <span>{t(settings.language, "playlist.next")}</span>
             </Button>
           </div>
         </div>
@@ -187,8 +188,7 @@ export function PlaylistPanel({
       {/* Queue section */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-foreground">
-            Queue{" "}
+          <h2 className="text-sm font-semibold text-foreground">{t(settings.language, "playlist.queue")}{" "}
             <span className="tabular-nums text-muted-foreground">({settings.playlist.length})</span>
           </h2>
           {settings.playlist.length > 0 ? (
@@ -196,17 +196,15 @@ export function PlaylistPanel({
               variant="ghost"
               size="sm"
               onClick={() => patch({ playlist: [], playlistEnabled: false })}
-            >
-              Clear queue
-            </Button>
+            >{t(settings.language, "playlist.clearQueue")}</Button>
           ) : null}
         </div>
 
         {settings.playlist.length === 0 ? (
           <EmptyState
             icon={<IconPlaylist size={20} />}
-            title="Your playlist queue is empty"
-            description="Inspect a wallpaper in the Library and click Add to playlist, enqueue from Favorites or Recently Applied below, or start an image slideshow."
+            title={t(settings.language, "playlist.emptyTitle")}
+            description={t(settings.language, "playlist.emptyHint")}
           />
         ) : (
           <ol className="glass-panel divide-y divide-border overflow-hidden rounded-[var(--radius-lg)] border">
@@ -230,9 +228,7 @@ export function PlaylistPanel({
                       <p className="truncate text-sm font-medium text-foreground">{item.title}</p>
                       <Badge tone="neutral">{kindLabel(item.kind)}</Badge>
                       {isPlaying ? (
-                        <Badge tone="success" dot>
-                          Active
-                        </Badge>
+                        <Badge tone="success" dot>{t(settings.language, "playlist.active")}</Badge>
                       ) : null}
                     </div>
                     <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
@@ -249,7 +245,7 @@ export function PlaylistPanel({
                       aria-label={`Play ${item.title}`}
                     >
                       <IconPlay size={13} />
-                      <span className="hidden sm:inline">Play</span>
+                      <span className="hidden sm:inline">{t(settings.language, "playlist.play")}</span>
                     </Button>
                     <button
                       type="button"
@@ -288,7 +284,7 @@ export function PlaylistPanel({
       {/* Quick-enqueue from Favorites */}
       {settings.favorites.length > 0 ? (
         <section className="space-y-3">
-          <h2 className="text-sm font-semibold text-foreground">Saved favorites</h2>
+          <h2 className="text-sm font-semibold text-foreground">{t(settings.language, "playlist.favorites")}</h2>
           <div className="grid gap-2 sm:grid-cols-2">
             {settings.favorites.map((item) => {
               const queued = playlistPaths.has(item.path);
@@ -312,7 +308,7 @@ export function PlaylistPanel({
                     onClick={() => enqueue(item)}
                   >
                     {queued ? <IconCheck size={13} /> : <IconPlus size={13} />}
-                    <span>{queued ? "Queued" : "Queue"}</span>
+                    <span>{queued ? t(settings.language, "playlist.queued") : t(settings.language, "playlist.queueAdd")}</span>
                   </Button>
                 </div>
               );
@@ -325,10 +321,8 @@ export function PlaylistPanel({
       {settings.recent.length > 0 ? (
         <section className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-foreground">Recently applied</h2>
-            <Button variant="ghost" size="sm" onClick={() => patch({ recent: [] })}>
-              Clear history
-            </Button>
+            <h2 className="text-sm font-semibold text-foreground">{t(settings.language, "playlist.recent")}</h2>
+            <Button variant="ghost" size="sm" onClick={() => patch({ recent: [] })}>{t(settings.language, "playlist.clearHistory")}</Button>
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             {settings.recent.map((item) => {

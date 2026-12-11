@@ -13,7 +13,8 @@ use std::time::Duration;
 
 use iris_core::ipc::{IpcRequest, IpcResponse, Outcome};
 use iris_core::{
-    IpcCall, IpcEndpoint, MonitorInfo, MonitorTarget, RequestId, ResponseBody, TelemetryReport,
+    IpcCall, IpcEndpoint, MonitorInfo, MonitorTarget, PlaylistStatus, RequestId, ResponseBody,
+    TelemetryReport,
     WallpaperConfig, WallpaperStatus, read_payload, write_payload,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -205,6 +206,53 @@ impl DaemonClient {
             )
             .await?;
         expect_ack(body)
+    }
+
+    /// Replace the daemon-owned rotation list and timer.
+    pub async fn set_playlist(
+        &self,
+        items: Vec<WallpaperConfig>,
+        interval_secs: u64,
+        shuffle: bool,
+        enabled: bool,
+    ) -> Result<PlaylistStatus, ClientError> {
+        match self
+            .roundtrip(
+                &IpcCall::SetPlaylist {
+                    items,
+                    interval_secs,
+                    shuffle,
+                    enabled,
+                },
+                CALL_TIMEOUT,
+            )
+            .await?
+        {
+            ResponseBody::Playlist(status) => Ok(status),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Advance the daemon playlist now.
+    pub async fn advance_playlist(&self) -> Result<PlaylistStatus, ClientError> {
+        match self
+            .roundtrip(&IpcCall::AdvancePlaylist, CALL_TIMEOUT)
+            .await?
+        {
+            ResponseBody::Playlist(status) => Ok(status),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Current daemon playlist state.
+    pub async fn get_playlist(&self) -> Result<PlaylistStatus, ClientError> {
+        match self
+            .roundtrip(&IpcCall::GetPlaylist, CALL_TIMEOUT)
+            .await?
+        {
+            ResponseBody::Playlist(status) => Ok(status),
+            _ => Err(ClientError::Unexpected),
+        }
     }
 
     /// Ask the daemon to exit, then drop the local stream.

@@ -20,7 +20,8 @@ pub use config::{named_pipe_path, DaemonConfig, IpcEndpoint, LogConfig};
 pub use error::Error;
 pub use ipc::{
     FrameDecoder, GpuPreference, IpcCall, IpcErrorBody, IpcRequest, IpcResponse, MonitorInfo,
-    MonitorTarget, Playback, RequestId, ResponseBody, RunState, ScaleMode, TelemetryReport,
+    playlist_next_index, MonitorTarget, Playback, PlaylistStatus, RequestId, ResponseBody,
+    RunState, ScaleMode, TelemetryReport,
     WallpaperConfig, WallpaperSource, WallpaperStatus, JSONRPC_VERSION, MAX_FRAME_BYTES,
     PROTOCOL_VERSION,
 };

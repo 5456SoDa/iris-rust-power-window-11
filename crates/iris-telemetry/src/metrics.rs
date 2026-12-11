@@ -10,7 +10,7 @@ use arc_swap::ArcSwap;
 use serde::{Deserialize, Serialize};
 use sysinfo::{CpuRefreshKind, MemoryRefreshKind, Networks, RefreshKind, System};
 
-use crate::game_mode::probe_fullscreen;
+use crate::game_mode::{probe_covered, probe_fullscreen, PixelRect};
 use crate::power::{self, net_unit, PowerSource, PowerState};
 
 /// Default poll period. Long enough that the sampler stays under a fraction of a core.
@@ -66,10 +66,15 @@ struct Stamped {
     at: Instant,
 }
 
+/// Per-output coverage from the latest probe. Empty until a probe has run.
+pub(crate) type CoveredOutputs = Arc<ArcSwap<Vec<bool>>>;
+
 /// Live sampler. Dropping it stops the thread.
 pub struct Hub {
     current: Arc<ArcSwap<Stamped>>,
     previous: Arc<ArcSwap<Stamped>>,
+    outputs: Arc<ArcSwap<Vec<PixelRect>>>,
+    covered: CoveredOutputs,
     interval: Duration,
     fullscreen: Arc<AtomicBool>,
     stop: Option<Sender<()>>,
@@ -88,10 +93,14 @@ impl Hub {
         let current = Arc::new(ArcSwap::from(Arc::clone(&initial)));
         let previous = Arc::new(ArcSwap::from(initial));
         let fullscreen = Arc::new(AtomicBool::new(false));
+        let outputs = Arc::new(ArcSwap::from_pointee(Vec::new()));
+        let covered = Arc::new(ArcSwap::from_pointee(Vec::new()));
         let (stop, stop_rx) = mpsc::channel();
         let current_thread = Arc::clone(&current);
         let previous_thread = Arc::clone(&previous);
         let fullscreen_thread = Arc::clone(&fullscreen);
+        let outputs_thread = Arc::clone(&outputs);
+        let covered_thread = Arc::clone(&covered);
         let thread = thread::Builder::new()
             .name("iris-telemetry".to_owned())
             .spawn(move || {
@@ -100,6 +109,8 @@ impl Hub {
                     current_thread,
                     previous_thread,
                     fullscreen_thread,
+                    outputs_thread,
+                    covered_thread,
                     stop_rx,
                 );
             })
@@ -110,6 +121,8 @@ impl Hub {
         Self {
             current,
             previous,
+            outputs,
+            covered,
             interval,
             fullscreen,
             stop: Some(stop),
@@ -143,6 +156,28 @@ impl Hub {
         self.fullscreen.load(Ordering::Relaxed)
     }
 
+    /// Tell the sampler which monitor rectangles to test coverage against.
+    pub fn set_outputs(&self, outputs: Vec<PixelRect>) {
+        self.outputs.store(Arc::new(outputs));
+    }
+
+    /// Coverage per output, in the order given to `set_outputs`.
+    /// Empty when no outputs were ever set.
+    pub fn covered_outputs(&self) -> Vec<bool> {
+        self.covered.load().as_ref().clone()
+    }
+
+    /// Coverage of one output, matched by its rectangle. Unknown output: false.
+    pub fn is_output_covered(&self, rect: PixelRect) -> bool {
+        let outputs = self.outputs.load();
+        let covered = self.covered.load();
+        outputs
+            .iter()
+            .position(|output| *output == rect)
+            .and_then(|index| covered.get(index).copied())
+            .unwrap_or(false)
+    }
+
     /// AC, or battery when the latest sample says the pack is discharging.
     pub fn power_source(&self) -> PowerSource {
         self.snapshot().power
@@ -167,6 +202,8 @@ fn sample_loop(
     current: Arc<ArcSwap<Stamped>>,
     previous: Arc<ArcSwap<Stamped>>,
     fullscreen: Arc<AtomicBool>,
+    outputs: Arc<ArcSwap<Vec<PixelRect>>>,
+    covered: Arc<ArcSwap<Vec<bool>>>,
     stop: Receiver<()>,
 ) {
     let mut system = System::new_with_specifics(
@@ -191,6 +228,8 @@ fn sample_loop(
         networks.refresh();
         let snap = collect(&system, &networks, seconds, read_power());
         fullscreen.store(probe_fullscreen(), Ordering::Relaxed);
+        let rects = outputs.load();
+        covered.store(Arc::new(probe_covered(rects.as_ref())));
         let stamped = Arc::new(Stamped {
             snap,
             at: Instant::now(),
@@ -350,6 +389,8 @@ mod tests {
                 at: Instant::now(),
             })),
             interval: Duration::from_millis(500),
+            outputs: Arc::new(ArcSwap::from_pointee(Vec::new())),
+            covered: Arc::new(ArcSwap::from_pointee(Vec::new())),
             fullscreen: Arc::new(AtomicBool::new(false)),
             stop: None,
             thread: None,

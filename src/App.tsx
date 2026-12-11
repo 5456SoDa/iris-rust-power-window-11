@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { errorText, inspectPackage, setPointer } from "./api";
+import {
+  advancePlaylist,
+  errorText,
+  getPlaylist,
+  inspectPackage,
+  setPlaylist,
+  setPointer,
+} from "./api";
 import { DisplaySelector } from "./components/DisplaySelector";
 import { DropOverlay } from "./components/DropOverlay";
 import { ImportLink } from "./components/ImportLink";
@@ -22,7 +29,6 @@ import {
   mixColour,
   onAccent,
   readableAccent,
-  nextPlaylistIndex,
   rememberWallpaper,
   saveSettings,
   toggleSaved,
@@ -30,7 +36,13 @@ import {
   type SavedWallpaper,
   type ThemeMode,
 } from "./settings";
-import type { Inspection, MonitorTarget, PageId, WallpaperConfig } from "./types";
+import type {
+  Inspection,
+  MonitorTarget,
+  PageId,
+  PlaylistStatus,
+  WallpaperConfig,
+} from "./types";
 import {
   isPlayableKind,
   sourceFor,
@@ -75,7 +87,7 @@ function App() {
   const [countdownSeconds, setCountdownSeconds] = useState<number | null>(null);
 
   const pointerAt = useRef(0);
-  const playlistIndex = useRef(0);
+  const playlistCurrentRef = useRef<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -164,29 +176,23 @@ function App() {
     });
   }, []);
 
-  const applySaved = useCallback(
-    async (
+  const buildConfig = useCallback(
+    (
       item: SavedWallpaper,
-      target: MonitorTarget = scopeRef.current,
-      active: ManagerSettings = settingsRef.current,
-    ) => {
+      target: MonitorTarget,
+      active: ManagerSettings,
+    ): WallpaperConfig | null => {
       const source = sourceFor(item.kind, item.path);
-      if (!source) {
-        toasts.push("error", "Unsupported asset", "This entry cannot be applied as a wallpaper.");
-        return;
-      }
-
+      if (!source) return null;
       let fps: number | null;
       let battery: number | null;
       try {
         fps = parseOptionalFps(active.fpsCap, "FPS cap");
         battery = parseOptionalFps(active.batteryFps, "Battery FPS");
-      } catch (err) {
-        toasts.push("error", "Invalid frame cap", errorText(err));
-        return;
+      } catch {
+        return null;
       }
-
-      const config: WallpaperConfig = {
+      return {
         id: `local:${item.path}`,
         source,
         target,
@@ -202,6 +208,21 @@ function App() {
         battery_static: active.batteryStatic,
         gpu_preference: active.gpuPreference,
       };
+    },
+    [],
+  );
+
+  const applySaved = useCallback(
+    async (
+      item: SavedWallpaper,
+      target: MonitorTarget = scopeRef.current,
+      active: ManagerSettings = settingsRef.current,
+    ) => {
+      const config = buildConfig(item, target, active);
+      if (!config) {
+        toasts.push("error", "Unsupported asset", "This entry cannot be applied as a wallpaper.");
+        return;
+      }
 
       setSettings((current) => ({
         ...current,
@@ -216,7 +237,7 @@ function App() {
         toasts.push("error", "Failed to apply wallpaper", errorText(err));
       }
     },
-    [daemon, toasts, wallpaper],
+    [buildConfig, daemon, toasts, wallpaper],
   );
 
   const applyOne = useCallback(
@@ -239,49 +260,91 @@ function App() {
     await applyOne(savedFromInspection(inspection));
   }, [applyOne, inspection, toasts]);
 
-  const playNext = useCallback(() => {
-    const active = settingsRef.current;
-    if (active.playlist.length === 0) return;
-    const index = nextPlaylistIndex(
-      active.playlist.length,
-      playlistIndex.current,
-      active.shufflePlaylist,
-    );
-    playlistIndex.current = index;
-    const item = active.playlist[index];
-    if (item) {
-      void applySaved(item, scopeRef.current, active);
+  // The daemon owns the playlist timer; the UI only asks it to advance and
+  // polls its status for the visible countdown.
+  const playNext = useCallback(async () => {
+    if (settingsRef.current.playlist.length === 0) return;
+    try {
+      await advancePlaylist();
+      await daemon.refresh();
+    } catch (err) {
+      toasts.push("error", "Could not advance playlist", errorText(err));
     }
-  }, [applySaved]);
+  }, [daemon, toasts]);
 
-  // Playlist timer with 1s visible countdown
+  // Push the current playlist (with playback settings baked into each item)
+  // to the daemon whenever it or the target scope changes.
   useEffect(() => {
-    if (!settings.playlistEnabled || settings.playlist.length === 0) {
-      setCountdownSeconds(null);
-      return;
-    }
-    const intervalSec = Math.max(5, settings.playlistSeconds || settings.playlistMinutes * 60);
-    let remaining = intervalSec;
-    setCountdownSeconds(remaining);
-
-    const id = window.setInterval(() => {
-      remaining -= 1;
-      if (remaining <= 0) {
-        remaining = intervalSec;
-        playNext();
-      }
-      setCountdownSeconds(remaining);
-    }, 1000);
-
-    return () => window.clearInterval(id);
+    if (!daemon.running) return;
+    const intervalSec = Math.max(
+      5,
+      settings.playlistSeconds || settings.playlistMinutes * 60,
+    );
+    const items = settings.playlist
+      .map((item) => buildConfig(item, scope, settings))
+      .filter((item): item is WallpaperConfig => item !== null);
+    let cancelled = false;
+    void setPlaylist(scope, items, intervalSec, settings.shufflePlaylist, settings.playlistEnabled)
+      .then((status: PlaylistStatus) => {
+        if (cancelled) return;
+        playlistCurrentRef.current = status.current_id;
+        setCountdownSeconds(status.next_in_secs);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [
+    buildConfig,
+    daemon.running,
+    scope,
+    settings.playlist,
     settings.playlistEnabled,
     settings.playlistSeconds,
     settings.playlistMinutes,
-    settings.playlist.length,
     settings.shufflePlaylist,
-    playNext,
+    settings.rate,
+    settings.looping,
+    settings.muted,
+    settings.volume,
+    settings.scale,
+    settings.fpsCap,
+    settings.batteryFps,
+    settings.pauseOnFullscreen,
+    settings.pauseOnGame,
+    settings.renderScale,
+    settings.batteryStatic,
+    settings.gpuPreference,
+    settings.audioReactive,
   ]);
+
+  // Poll the daemon playlist status for the countdown display.
+  useEffect(() => {
+    if (!daemon.running || !settings.playlistEnabled || settings.playlist.length === 0) {
+      setCountdownSeconds(null);
+      return;
+    }
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const status = await getPlaylist();
+        if (cancelled) return;
+        setCountdownSeconds(status.next_in_secs);
+        if (status.current_id !== playlistCurrentRef.current) {
+          playlistCurrentRef.current = status.current_id;
+          await daemon.refresh();
+        }
+      } catch {
+        // Daemon went away; the offline banner already explains it.
+      }
+    };
+    void poll();
+    const id = window.setInterval(() => void poll(), 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [daemon, daemon.running, settings.playlistEnabled, settings.playlist.length]);
 
   const handlePauseTarget = useCallback(
     async (target: MonitorTarget, paused: boolean) => {
@@ -498,6 +561,7 @@ function App() {
         playlistCount={settings.playlist.length}
         playlistActive={settings.playlistEnabled && settings.playlist.length > 0}
         theme={settings.theme}
+        language={settings.language}
         onCycleTheme={cycleTheme}
         onOpenShortcuts={() => setShortcutsOpen(true)}
       />
@@ -514,6 +578,7 @@ function App() {
           onApply={() => void onApplyInspected()}
           onOpenMobileNav={() => setMobileNavOpen(true)}
           onOpenDisplays={() => setPage("displays")}
+          language={settings.language}
         />
 
         <main className="scroll-stable min-h-0 flex-1 overflow-y-auto px-4 py-5 lg:px-6">
@@ -571,7 +636,6 @@ function App() {
                     kind: entry.kind,
                     title: entry.name,
                   }));
-                  playlistIndex.current = 0;
                   setSettings((current) => ({
                     ...current,
                     playlist,

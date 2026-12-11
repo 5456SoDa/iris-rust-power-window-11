@@ -18,6 +18,7 @@ import {
   type ThemeMode,
 } from "../settings";
 import type { ExtensionStatus, ScaleMode } from "../types";
+import { t, type Language } from "../i18n";
 import { IconCheckCircle, IconFolder, IconRefresh, IconStop } from "./ui/Icons";
 import { Badge, Button, SegmentedControl, Switch } from "./ui/Primitives";
 
@@ -69,6 +70,11 @@ const BATTERY_PRESETS = [
   { label: "24 fps", value: "24" },
   { label: "30 fps", value: "30" },
   { label: "Same", value: "" },
+];
+
+const LANGUAGE_OPTIONS: { value: Language; label: string }[] = [
+  { value: "en", label: "English" },
+  { value: "th", label: "ไทย" },
 ];
 
 export function SettingsPanel({
@@ -185,7 +191,24 @@ export function SettingsPanel({
         <div className="mt-5 border-t border-border pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-medium text-muted-foreground">Accent colour</p>
+              <p className="text-xs font-medium text-muted-foreground">{t(settings.language, "settings.language")}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {t(settings.language, "settings.languageHint")}
+              </p>
+            </div>
+            <SegmentedControl
+              ariaLabel="Language"
+              options={LANGUAGE_OPTIONS}
+              value={settings.language}
+              onChange={(language) => patch({ language })}
+            />
+          </div>
+        </div>
+
+        <div className="mt-5 border-t border-border pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">{t(settings.language, "settings.accent")}</p>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 Applies to buttons, highlights and active items across the app.
               </p>
@@ -458,7 +481,7 @@ export function SettingsPanel({
 
           <div>
             <label htmlFor="settings-battery-fps" className="block text-xs font-medium text-muted-foreground">
-              Battery saver FPS cap
+              {t(settings.language, "settings.batteryFps")}
             </label>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               <input
@@ -489,20 +512,20 @@ export function SettingsPanel({
 
         <div className="divide-y divide-border border-t border-border pt-2">
           <Switch
-            label="Hold the last frame on battery"
-            description="Stop presenting on battery and keep the last frame, instead of a low frame cap"
+            label={t(settings.language, "settings.batteryStatic")}
+            description={t(settings.language, "settings.batteryStaticHint")}
             checked={settings.batteryStatic}
             onChange={(batteryStatic) => patch({ batteryStatic })}
           />
           <Switch
-            label="Pause when fullscreen window is active"
-            description="Suspend wallpaper rendering while watching fullscreen video or presentations"
+            label={t(settings.language, "settings.pauseFullscreen")}
+            description={t(settings.language, "settings.pauseFullscreenHint")}
             checked={settings.pauseOnFullscreen}
             onChange={(pauseOnFullscreen) => patch({ pauseOnFullscreen })}
           />
           <Switch
-            label="Pause when game process is detected"
-            description="Automatically yield GPU and CPU resources when a game launches"
+            label={t(settings.language, "settings.pauseGame")}
+            description={t(settings.language, "settings.pauseGameHint")}
             checked={settings.pauseOnGame}
             onChange={(pauseOnGame) => patch({ pauseOnGame })}
           />
@@ -514,7 +537,7 @@ export function SettingsPanel({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-foreground">
-              GNOME Shell Wayland integration
+              {t(settings.language, "settings.gnome")}
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
               Required on GNOME Wayland to anchor Iris wallpapers cleanly behind desktop icons and
@@ -612,14 +635,13 @@ export function SettingsPanel({
       {autostart !== null ? (
         <section className="glass-panel space-y-4 rounded-[var(--radius-lg)] border p-6">
           <div>
-            <h2 className="text-base font-semibold text-foreground">Start with the computer</h2>
+            <h2 className="text-base font-semibold text-foreground">{t(settings.language, "settings.autostart")}</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              The engine starts after you sign in and restores the last wallpaper. The manager
-              window stays closed.
+              {t(settings.language, "settings.autostartHint")}
             </p>
           </div>
           <Switch
-            label="Start the engine at sign-in and restore the last wallpaper"
+            label={t(settings.language, "settings.autostartOn")}
             description={
               autostart
                 ? "Listed in your sign-in entries. The last wallpaper returns a few seconds after you sign in."
@@ -635,11 +657,11 @@ export function SettingsPanel({
       {/* Engine Daemon Lifecycle & Local Reset */}
       <section className="glass-panel flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-lg)] border p-6">
         <div>
-          <h2 className="text-base font-semibold text-foreground">Compositor daemon process</h2>
+          <h2 className="text-base font-semibold text-foreground">{t(settings.language, "settings.daemon")}</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {daemonRunning
-              ? "iris-daemon is active in the background and holds GPU surfaces across window closes."
-              : "iris-daemon is currently stopped."}
+              ? t(settings.language, "settings.daemonRunning")
+              : t(settings.language, "settings.daemonStopped")}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -659,7 +681,7 @@ export function SettingsPanel({
               }}
             >
               <IconFolder size={13} />
-              <span>Open log folder</span>
+              <span>{t(settings.language, "settings.openLogs")}</span>
             </Button>
           </div>
           <Button
@@ -669,7 +691,7 @@ export function SettingsPanel({
             onClick={() => void onRestartDaemon()}
           >
             <IconRefresh size={13} className={daemonBusy ? "animate-spin" : ""} />
-            <span>{daemonRunning ? "Restart daemon" : "Start daemon"}</span>
+            <span>{daemonRunning ? t(settings.language, "settings.restartDaemon") : t(settings.language, "settings.startDaemon")}</span>
           </Button>
           <Button
             variant="destructive"
@@ -678,16 +700,16 @@ export function SettingsPanel({
             onClick={() => void onStopDaemon()}
           >
             <IconStop size={13} />
-            <span>Stop daemon</span>
+            <span>{t(settings.language, "settings.stopDaemon")}</span>
           </Button>
         </div>
       </section>
 
       <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border px-6 py-4">
         <div>
-          <p className="text-sm font-medium text-foreground">Reset local preferences</p>
+          <p className="text-sm font-medium text-foreground">{t(settings.language, "settings.reset")}</p>
           <p className="text-xs text-muted-foreground">
-            Restores theme, scaling, and power settings while preserving your favorites and playlist.
+            {t(settings.language, "settings.resetHint")}
           </p>
         </div>
         <Button
@@ -702,9 +724,7 @@ export function SettingsPanel({
             });
             onNotify("info", "Preferences reset to studio defaults");
           }}
-        >
-          Reset preferences
-        </Button>
+        >{t(settings.language, "settings.resetButton")}</Button>
       </div>
     </div>
   );

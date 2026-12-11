@@ -44,6 +44,9 @@ pub fn run() {
             commands::autostart_status,
             commands::set_autostart,
             commands::daemon_log_dir,
+            commands::set_playlist_command,
+            commands::advance_playlist_command,
+            commands::get_playlist_command,
             gnome::gnome_extension_status,
             gnome::install_gnome_extension,
             import_url::import_media_url,
@@ -93,13 +96,14 @@ fn install_tray(
     let status = MenuItem::with_id(app, "status", "Iris: Starting", false, None::<&str>)?;
     let pause = MenuItem::with_id(app, "pause-all", "Pause All", true, None::<&str>)?;
     let resume = MenuItem::with_id(app, "resume-all", "Resume All", true, None::<&str>)?;
+    let next = MenuItem::with_id(app, "next-wallpaper", "Next Wallpaper", true, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", "Open Manager", true, None::<&str>)?;
     let stop = MenuItem::with_id(app, "stop-wallpaper", "Stop Wallpaper", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Manager", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
         app,
-        &[&status, &separator, &pause, &resume, &open, &stop, &quit],
+        &[&status, &separator, &pause, &resume, &next, &open, &stop, &quit],
     )?;
 
     let menu_client = client.clone();
@@ -121,6 +125,14 @@ fn install_tray(
                 tauri::async_runtime::spawn(async move {
                     if let Err(err) = client.resume(MonitorTarget::All).await {
                         tracing::warn!("resume all: {err}");
+                    }
+                });
+            }
+            "next-wallpaper" => {
+                let client = menu_client.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(err) = client.advance_playlist().await {
+                        tracing::warn!("next wallpaper: {err}");
                     }
                 });
             }
