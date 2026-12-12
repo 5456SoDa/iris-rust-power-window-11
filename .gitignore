@@ -32,16 +32,3 @@ dist-ssr
 *.sln
 *.sw?
 
-# Machine-local install/check helpers (contain local paths). Keep out of git.
-scripts/install-lumora-update.ps1
-scripts/restore-active.ps1
-scripts/check-all-displays-label.ps1
-scripts/test-iris-to-lumora.ps1
-scripts/test-iris-to-lumora-olduninstall.ps1
-scripts/finish-test2.ps1
-scripts/test-real-iris-to-lumora.ps1
-scripts/test-real-iris-to-lumora2.ps1
-scripts/test-direct-delete-restore.ps1
-scripts/test-iris-to-lumora-sim.ps1
-
-scripts/test-gui-reinstall-marker.ps1
