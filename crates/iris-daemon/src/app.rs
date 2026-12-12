@@ -401,6 +401,8 @@ fn materialize(
         muted: config.playback.muted,
         volume: config.volume,
         rate: config.playback.rate,
+        fps_cap: crate::policy::effective_fps(config, false),
+        render_scale: config.render_scale.clamp(0.5, 1.0),
     };
     if let iris_core::WallpaperSource::Image { path } = &config.source {
         if is_gif(path) {

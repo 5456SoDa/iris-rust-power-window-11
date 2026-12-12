@@ -105,6 +105,7 @@ enum Asset {
 
 struct VideoAsset {
     player: VideoPlayer,
+    last_shown_pts: Option<f64>,
     // path + options kept so each monitor opens its own decoder (own ring)
     path: PathBuf,
     options: PlaybackOptions,
@@ -1318,13 +1319,16 @@ fn present(
     if matches!(slot.asset, Asset::Still(_)) && !slot.dirty {
         return;
     }
-    if matches!(slot.asset, Asset::Video(_) | Asset::Gif(_)) && !slot.dirty {
+    if matches!(slot.asset, Asset::Gif(_)) && !slot.dirty {
         let since = slot.media_origin.map_or(f64::INFINITY, |origin| origin.elapsed().as_secs_f64());
         if since < 0.05 {
             return;
         }
     }
     let cap = crate::policy::effective_fps(&slot.config, on_battery);
+    if let Asset::Video(video) = &slot.asset {
+        video.player.set_fps_cap(cap);
+    }
     if crate::policy::under_cap(slot.last_present, cap) {
         return;
     }
@@ -1358,15 +1362,26 @@ fn present(
                         slot.state = RunState::Failed;
                         slot.message = Some(err.to_string());
                     }
+                    video.last_shown_pts = Some(frame.pts);
                     Prep::Still {
                         image_width: frame.width,
                         image_height: frame.height,
                     }
                 }
-                None => Prep::Still {
-                    image_width: video.image_width,
-                    image_height: video.image_height,
-                },
+                None => {
+                    if !slot.dirty {
+                        if let Some(_pts) = video.last_shown_pts {
+                            // No new frame due: skip the redraw entirely.
+                            // The last texture stays on screen; present mode
+                            // Fifo keeps it visible without a redraw.
+                            return;
+                        }
+                    }
+                    Prep::Still {
+                        image_width: video.image_width,
+                        image_height: video.image_height,
+                    }
+                }
             }
         }
         Asset::Gif(gif) => {
@@ -1463,6 +1478,8 @@ fn playback_of(config: &WallpaperConfig) -> PlaybackOptions {
         muted: config.playback.muted,
         volume: config.volume,
         rate: config.playback.rate,
+        fps_cap: crate::policy::effective_fps(config, false),
+        render_scale: config.render_scale.clamp(0.5, 1.0),
     }
 }
 
@@ -1490,6 +1507,7 @@ fn load_asset(config: &WallpaperConfig) -> Result<Asset, Error> {
             let info = player.info();
             return Ok(Asset::Video(VideoAsset {
                 player,
+                last_shown_pts: None,
                 path: path.clone(),
                 options,
                 clock: MediaClock::new(config.playback.rate),
@@ -1542,6 +1560,7 @@ fn clone_asset(asset: &Asset) -> Asset {
                 .unwrap_or_else(|_| video.player.clone());
             Asset::Video(VideoAsset {
                 player,
+                last_shown_pts: None,
                 path: video.path.clone(),
                 options: video.options,
                 clock: MediaClock::new(video.clock.rate),

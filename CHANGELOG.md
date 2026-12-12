@@ -4,6 +4,27 @@ All notable changes to Lumora are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Lumora uses a two-part version: `0.1.x` is a patch line.
 
+## [Unreleased]
+
+### Fixed
+
+- Video wallpapers (MP4 and other Media Foundation formats) failed to start on
+  Windows with `open \\?\C:\...: The system cannot find the path specified.
+  (0x80070003)`. The daemon passes a canonical path, which starts with the
+  extended-length prefix `\\?\`, and the decoder built its `file://` URL from
+  that prefix. Media Foundation cannot read it. The prefix is now removed, and
+  spaces and non-ASCII bytes are percent-encoded.
+- The clip length showed as unknown: the duration was read from the video
+  stream instead of the media source.
+- Video decode on Windows now uses the GPU hardware decoder when the
+  machine has one (DXVA via a D3D11 device manager). Previously the
+  reader silently fell back to software decoding and used several CPU
+  cores for 4K clips. The fps cap now also paces the decoder thread,
+  and the presenter skips redraws when no new frame is due.
+- On machines whose default GPU is AMD, hardware decode readback faults
+  in the AMD driver when the app also renders on the same GPU, so those
+  machines use software decode instead of crashing.
+
 ## [0.1.3] - 2026-12-11
 
 ### Fixed

@@ -40,6 +40,7 @@ pub struct WallpaperSurface {
     texture_bind: wgpu::BindGroup,
     sampler: wgpu::Sampler,
     picture: PictureSize,
+    staging: Vec<u8>,
     color_mode: f32,
     pointer: [f32; 2],
     scene: Option<SceneGpu>,
@@ -175,6 +176,7 @@ impl WallpaperSurface {
                 width: 1,
                 height: 1,
             },
+            staging: Vec::new(),
             color_mode: MODE_RGBA,
             pointer: [0.0, 0.0],
             scene: None,
@@ -290,16 +292,16 @@ impl WallpaperSurface {
         let (y, chroma_bytes) = match frame {
             YuvFrame::Yuv420 { y, u, v, .. } => {
                 self.stage_yuv(y, mode, u.width, u.height, v.width, v.height, false)?;
-                write_sampled(&self.queue, &self.plane_y, y, 1)?;
-                write_sampled(&self.queue, &self.plane_u, u, 1)?;
-                write_sampled(&self.queue, &self.plane_v, v, 1)?;
+                write_sampled(&self.queue, &self.plane_y, y, 1, &mut self.staging)?;
+                write_sampled(&self.queue, &self.plane_u, u, 1, &mut self.staging)?;
+                write_sampled(&self.queue, &self.plane_v, v, 1, &mut self.staging)?;
                 return Ok(());
             }
             YuvFrame::Nv12 { y, uv, .. } => (y, uv),
         };
         self.stage_yuv(y, mode, chroma_bytes.width, chroma_bytes.height, 1, 1, true)?;
-        write_sampled(&self.queue, &self.plane_y, y, 1)?;
-        write_sampled(&self.queue, &self.plane_u, chroma_bytes, 2)?;
+        write_sampled(&self.queue, &self.plane_y, y, 1, &mut self.staging)?;
+        write_sampled(&self.queue, &self.plane_u, chroma_bytes, 2, &mut self.staging)?;
         Ok(())
     }
 
@@ -678,31 +680,26 @@ fn write_sampled(
     texture: &wgpu::Texture,
     plane: &YuvPlane<'_>,
     texel_bytes: usize,
+    staging: &mut Vec<u8>,
 ) -> Result<(), Error> {
     let width_bytes = usize::try_from(plane.width)
         .ok()
         .and_then(|width| width.checked_mul(texel_bytes))
         .ok_or_else(|| Error::Upload(format!("plane width {} overflows", plane.width)))?;
-    let (bytes, stride) = align_rows(width_bytes, plane.height, plane.stride, plane.data)?;
+    let stride = align_rows_into(staging, width_bytes, plane.height, plane.stride, plane.data)?;
     let stride = u32::try_from(stride)
         .map_err(|_| Error::Upload(format!("stride {stride} does not fit in u32")))?;
-    write_plane(
-        queue,
-        texture,
-        plane.width.max(1),
-        plane.height.max(1),
-        stride,
-        &bytes,
-    );
+    write_plane(queue, texture, plane.width.max(1), plane.height.max(1), stride, staging);
     Ok(())
 }
 
-fn align_rows(
+fn align_rows_into(
+    staging: &mut Vec<u8>,
     width_bytes: usize,
     height: u32,
     stride: usize,
     data: &[u8],
-) -> Result<(Vec<u8>, usize), Error> {
+) -> Result<usize, Error> {
     if width_bytes == 0 || height == 0 {
         return Err(Error::Upload("plane has a zero dimension".to_owned()));
     }
@@ -718,7 +715,24 @@ fn align_rows(
     let bytes = padded
         .checked_mul(rows)
         .ok_or_else(|| Error::Upload("padded plane overflows".to_owned()))?;
-    let mut out = vec![0u8; bytes];
+    if stride == padded {
+        // Fast path: rows already aligned (common at 3840 wide). Upload the
+        // source slice directly through staging without a row copy, but only
+        // the first `bytes` bytes.
+        let need = bytes.min(data.len());
+        if data.len() < bytes {
+            return Err(Error::Upload(format!(
+                "plane is {} bytes, need {bytes}",
+                data.len()
+            )));
+        }
+        staging.clear();
+        staging.extend_from_slice(&data[..need]);
+        return Ok(padded);
+    }
+    if staging.len() != bytes {
+        staging.resize(bytes, 0);
+    }
     for y in 0..rows {
         let src = y
             .checked_mul(stride)
@@ -738,14 +752,14 @@ fn align_rows(
                 data.len()
             ))
         })?;
-        let dest = out.get_mut(dst..dst_end).ok_or_else(|| {
+        let dest = staging.get_mut(dst..dst_end).ok_or_else(|| {
             Error::Upload(format!(
                 "padded plane is {bytes} bytes, row {y} needs {dst_end}"
             ))
         })?;
         dest.copy_from_slice(source);
     }
-    Ok((out, padded))
+    Ok(padded)
 }
 
 fn pad_rows(width: u32, height: u32, rgba: &[u8]) -> Result<(Vec<u8>, u32), Error> {

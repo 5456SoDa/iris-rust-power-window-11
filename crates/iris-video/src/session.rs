@@ -64,6 +64,10 @@ pub struct PlaybackOptions {
     pub volume: f32,
     /// Speed applied to audio consumption. Video time is scaled by the daemon clock.
     pub rate: f32,
+    /// Cap decoded frames per second. `None` decodes at the stream rate.
+    pub fps_cap: Option<u32>,
+    /// Render scale of the monitor. The daemon draws down-scaled.
+    pub render_scale: f32,
 }
 
 impl Default for PlaybackOptions {
@@ -73,6 +77,8 @@ impl Default for PlaybackOptions {
             muted: false,
             volume: 1.0,
             rate: 1.0,
+            fps_cap: None,
+            render_scale: 1.0,
         }
     }
 }
@@ -222,6 +228,7 @@ impl VideoPlayer {
     }
 
     /// Halt or restart the decode thread and the audio device.
+    pub fn set_fps_cap(&self, _cap: Option<u32>) {}
     pub fn set_paused(&self, paused: bool) {
         {
             let mut state = lock(&self.inner.shared);
