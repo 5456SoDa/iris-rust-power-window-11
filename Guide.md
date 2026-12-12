@@ -15,6 +15,10 @@ Iris is two programs:
 On GNOME a third piece is needed for video and GIF: the Shell extension in
 `gnome-extension/iris-wallpaper@iris`. Still images do not need it.
 
+Desktops without Wayland layer-shell (GNOME, and every X11 session) cannot
+show an animated wallpaper on a GPU layer. Use a still image there, or log
+in to KDE Plasma, Hyprland or Sway. Details: [docs/platforms.md](docs/platforms.md).
+
 ## 1. Build the release binaries
 
 From the repository root:
@@ -167,6 +171,7 @@ cp ~/.local/bin/iris-daemon ~/.local/bin/iris-daemon.prev
 | `$XDG_RUNTIME_DIR/iris/iris.sock` | Engine IPC socket (`/tmp/iris-$UID.sock` when the variable is unset) |
 | `$XDG_STATE_HOME/iris/active-wallpaper.json` | Wallpaper restored on the next engine start |
 | `$XDG_STATE_HOME/iris/desktop-background.json` | GNOME background saved before Iris replaced it; restored by Stop Wallpaper |
+| `%LOCALAPPDATA%\iris\state\original-wallpaper.txt` (Windows) | Windows desktop picture saved before the first apply; restored by Stop Wallpaper and by uninstall |
 | `$XDG_STATE_HOME/iris/shell-extension` | Heartbeat stamp from the Shell extension, used only when `gdbus` is unavailable |
 | `~/.local/share/gnome-shell/extensions/iris-wallpaper@iris` | The installed extension |
 | `~/.config/iris` is not used | Manager settings live in the webview's local storage |

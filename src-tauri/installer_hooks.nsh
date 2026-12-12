@@ -26,6 +26,17 @@
   ${If} ${FileExists} "$LOCALAPPDATA\iris\state\active-wallpaper.json"
     CopyFiles /SILENT "$LOCALAPPDATA\iris\state\active-wallpaper.json" "$TEMP\lumora-active-wallpaper-backup.json"
   ${EndIf}
+  ; Put back the Windows desktop picture saved before the first apply.
+  IfFileExists "$LOCALAPPDATA\iris\state\original-wallpaper.txt" 0 iris_no_restore
+  ClearErrors
+  FileOpen $1 "$LOCALAPPDATA\iris\state\original-wallpaper.txt" r
+  IfErrors iris_no_restore
+  FileRead $0 $1
+  FileClose $1
+  StrCmp $0 "" iris_no_restore
+  DetailPrint "Restoring your previous desktop wallpaper: $0"
+  System::Call "user32::SystemParametersInfoW(i 20, i 0, t r0, i 3) i .r"
+  iris_no_restore:
   RMDir /r "$LOCALAPPDATA\iris\state"
   RMDir /r "$LOCALAPPDATA\iris\video-wallpaper"
   iris_cleanup_done:

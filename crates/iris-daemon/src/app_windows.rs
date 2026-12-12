@@ -76,6 +76,14 @@ impl MediaClock {
         }
     }
 
+    /// Fold the current pause span into `paused_for` and start a new one.
+    /// Used after resume from suspend: the clock ran through sleep, so the
+    /// slept time must not jump the media forward when playback restarts.
+    fn rebase(&mut self) {
+        self.resume();
+        self.pause();
+    }
+
     fn seconds(&self) -> f64 {
         let end = self.paused_at.unwrap_or_else(Instant::now);
         let elapsed = end
@@ -133,6 +141,7 @@ struct App {
     playlist: Option<PlaylistState>,
     /// Latest lock probe result, refreshed once a second.
     locked_now: bool,
+    suspended_now: bool,
     lock_checked_at: Instant,
 }
 
@@ -231,6 +240,7 @@ async fn serve_async(
         restore: None,
         playlist: None,
         locked_now: false,
+        suspended_now: false,
         lock_checked_at: Instant::now(),
     };
     app.sync_outputs();
@@ -412,6 +422,18 @@ impl App {
         match pump_messages() {
             PumpEvent::DisplayChange => self.hotplug(),
             PumpEvent::ExplorerRestart => self.reattach_desktop(),
+            PumpEvent::PowerSuspend => {
+                self.suspended_now = true;
+                tracing::info!("machine suspending; wallpaper paused");
+            }
+            PumpEvent::PowerResume => {
+                self.suspended_now = false;
+                tracing::info!("machine resumed; wallpaper policy re-evaluated");
+                // Clocks kept running through sleep. Restart the media
+                // origin so a resumed video continues where it stopped
+                // instead of jumping by the slept duration.
+                self.rebase_clocks();
+            }
             PumpEvent::None => {}
         }
         // Nothing is assigned: keep the message pump alive and do no frame work.
@@ -499,9 +521,11 @@ impl App {
     }
 
     fn apply_context(&mut self) {
-        // A locked screen is not visible, so every wallpaper sleeps. A
-        // fullscreen window only pauses the output it actually covers.
+        // A locked screen or a suspended machine is not visible, so every
+        // wallpaper sleeps unconditionally. A fullscreen or fully occluded
+        // window only pauses the output it actually covers.
         let locked = self.locked();
+        let suspended = self.suspended_now;
         let daemon_fullscreen = self.pause_on_fullscreen;
         let daemon_game = self.pause_on_game;
         let names: Vec<String> = self.slots.keys().cloned().collect();
@@ -510,8 +534,7 @@ impl App {
             let Some(slot) = self.slots.get_mut(&name) else {
                 continue;
             };
-            let want =
-                crate::policy::want_pause(daemon_fullscreen, daemon_game, &slot.config, covered);
+            let want = crate::policy::want_pause(daemon_fullscreen, daemon_game, &slot.config, covered, locked, suspended);
             let playing = slot.state == RunState::Playing;
             match crate::policy::context_step(slot.user_paused, slot.auto_paused, playing, want) {
                 crate::policy::ContextStep::Hold => {}
@@ -537,14 +560,29 @@ impl App {
 
     fn sync_webs(&mut self) {
         let locked = self.locked();
+        let suspended = self.suspended_now;
         let daemon_fullscreen = self.pause_on_fullscreen;
         let daemon_game = self.pause_on_game;
         let names: Vec<String> = self.webs.keys().cloned().collect();
         for name in names {
             let covered = self.output_covered(&name, locked);
             if let Some(slot) = self.webs.get_mut(&name) {
-                crate::loader::apply_policy(slot, covered, daemon_fullscreen, daemon_game);
+                crate::loader::apply_policy(slot, covered, daemon_fullscreen, daemon_game, locked, suspended);
             }
+        }
+    }
+
+    /// Restart every media clock after resume. Slots were auto-paused while
+    /// suspended; rebasing keeps the paused point after the sleep span.
+    fn rebase_clocks(&mut self) {
+        for slot in self.slots.values_mut() {
+            match &mut slot.asset {
+                Asset::Video(video) => video.clock.rebase(),
+                Asset::Gif(gif) => gif.clock.rebase(),
+                Asset::Still(_) | Asset::Scene(_) => {}
+            }
+            slot.media_origin = None;
+            slot.last_present = None;
         }
     }
 
@@ -774,6 +812,10 @@ impl App {
                     .unwrap_or_default(),
             }),
             IpcCall::Shutdown => {
+                // Process stop only. The supervisor sends this before it
+                // spawns the current daemon, so the saved wallpaper and
+                // the original picture must survive. The new daemon
+                // restores both.
                 self.running = false;
                 self.broadcast = None;
                 self.web_broadcast = None;
@@ -863,6 +905,9 @@ impl App {
     }
 
     fn apply(&mut self, config: WallpaperConfig) -> Result<ResponseBody, Error> {
+        // First apply of a session: save the Windows desktop picture that is
+        // about to be covered, so Stop and uninstall can put it back.
+        remember_original_wallpaper();
         if let Some(project) = crate::loader::web_project(&config.source)? {
             let result = self.apply_web(config.clone(), project)?;
             if let Err(err) = save_active(&config) {
@@ -1161,6 +1206,9 @@ impl App {
         }
         if self.slots.is_empty() && self.webs.is_empty() {
             forget_active();
+            // Nothing is showing any more. Put the Windows desktop
+            // picture that was there before Lumora back.
+            restore_original_wallpaper();
         }
         Ok(ResponseBody::Ack)
     }
@@ -1776,6 +1824,19 @@ fn save_active(config: &WallpaperConfig) -> Result<(), Error> {
     Ok(())
 }
 
+/// Write `bytes` beside `path`, then rename over it. Same pattern as
+/// `save_active`, minus the error return this caller does not need.
+fn write_state_atomically(path: &std::path::Path, bytes: &[u8]) {
+    let temporary = path.with_extension("tmp");
+    if let Err(err) = std::fs::write(&temporary, bytes) {
+        tracing::warn!("write {}: {err}", path.display());
+        return;
+    }
+    if let Err(err) = std::fs::rename(&temporary, path) {
+        tracing::warn!("save {}: {err}", path.display());
+    }
+}
+
 fn load_active() -> Option<WallpaperConfig> {
     let path = state_dir().join("active-wallpaper.json");
     let bytes = std::fs::read(&path).ok()?;
@@ -1788,5 +1849,57 @@ fn forget_active() {
     let path = state_dir().join("active-wallpaper.json");
     if path.is_file() {
         let _ = std::fs::remove_file(&path);
+    }
+}
+
+// The Windows desktop picture that was in place before the first apply.
+// WorkerW covers it while a wallpaper plays. Stop and uninstall put it
+// back, so the desktop never ends up blank after Lumora leaves.
+fn original_wallpaper_path() -> PathBuf {
+    state_dir().join("original-wallpaper.txt")
+}
+
+/// Save the current Windows desktop picture once. An empty value (solid
+/// color or slideshow) is skipped: there is no single file to restore,
+/// and an empty save must never overwrite a real one from an earlier run.
+fn remember_original_wallpaper() {
+    let path = original_wallpaper_path();
+    if path.is_file() {
+        return;
+    }
+    let current = iris_backend_windows::desktop_wallpaper_path();
+    if current.trim().is_empty() {
+        return;
+    }
+    if let Some(parent) = path.parent() {
+        if let Err(err) = std::fs::create_dir_all(parent) {
+            tracing::warn!("save original wallpaper dir: {err}");
+            return;
+        }
+    }
+    // Plain text, one path per line. The uninstaller reads this file with
+    // FileRead, so the NSIS side needs no JSON parser.
+    write_state_atomically(&path, current.as_bytes());
+}
+
+/// Put back the saved Windows desktop picture and forget it. A missing or
+/// empty save is not an error: the desktop already shows whatever Windows
+/// has, and there is nothing of ours to undo.
+fn restore_original_wallpaper() {
+    let path = original_wallpaper_path();
+    let content = match std::fs::read_to_string(&path) {
+        Ok(content) => content,
+        Err(_) => return,
+    };
+    let wallpaper = content.lines().next().unwrap_or("").trim();
+    if wallpaper.is_empty() {
+        return;
+    }
+    match iris_backend_windows::set_desktop_wallpaper(wallpaper) {
+        Ok(()) => {
+            tracing::info!("restored the previous Windows desktop wallpaper");
+            let _ = std::fs::remove_file(&path);
+        }
+        Err(err) => tracing::warn!("restore original wallpaper: {err}"),
     }
 }

@@ -10,7 +10,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE};
+use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_SECURITY_POLICY, CONTENT_TYPE};
 use http::{Response, StatusCode};
 use iris_pkg::Package;
 
@@ -21,6 +21,28 @@ pub const SCHEME: &str = "iris";
 
 /// Document the webview loads when `project.json` does not name another file.
 pub const ENTRY_URL: &str = "iris://wallpaper/index.html";
+
+/// Content Security Policy sent with every wallpaper file.
+///
+/// A web wallpaper may load only its own files from `iris://wallpaper`.
+/// Scripts, styles, images and media from the network, from `file:` and
+/// from `data:` are denied, so a shipped page cannot reach the internet
+/// or the local disk. Inline style is allowed because Wallpapers Engine
+/// pages set styles from code; inline script is not, because every script
+/// the wallpaper ships is already a file under the policy.
+pub(crate) const WALLPAPER_CSP: &str = concat!(
+    "default-src 'none'; ",
+    "script-src 'self' iris://wallpaper; ",
+    "style-src 'self' iris://wallpaper 'unsafe-inline'; ",
+    "img-src 'self' iris://wallpaper; ",
+    "media-src 'self' iris://wallpaper; ",
+    "font-src 'self' iris://wallpaper; ",
+    "connect-src 'none'; ",
+    "object-src 'none'; ",
+    "base-uri 'none'; ",
+    "form-action 'none'; ",
+    "frame-ancestors 'none'"
+);
 
 const MAX_ASSET_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -266,6 +288,7 @@ fn response(status: StatusCode, mime: &str, body: Vec<u8>) -> Response<Cow<'stat
     match Response::builder()
         .status(status)
         .header(CONTENT_TYPE, mime)
+        .header(CONTENT_SECURITY_POLICY, WALLPAPER_CSP)
         .header(ACCESS_CONTROL_ALLOW_ORIGIN, "iris://wallpaper")
         .body(Cow::Owned(body))
     {
@@ -326,6 +349,17 @@ mod tests {
                 .and_then(|value| value.to_str().ok()),
             Some("iris://wallpaper")
         );
+        let csp = page
+            .headers()
+            .get(CONTENT_SECURITY_POLICY)
+            .and_then(|value| value.to_str().ok())
+            .expect("csp header");
+        assert!(csp.contains("default-src 'none'"), "{csp}");
+        assert!(csp.contains("connect-src 'none'"), "{csp}");
+        assert!(csp.contains("object-src 'none'"), "{csp}");
+        assert!(!csp.contains("https:"), "{csp}");
+        assert!(!csp.contains("http:"), "{csp}");
+        assert!(!csp.contains("*"), "{csp}");
 
         let script = asset.respond("iris://wallpaper/app.js");
         assert_eq!(

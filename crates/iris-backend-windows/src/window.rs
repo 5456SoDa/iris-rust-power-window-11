@@ -7,7 +7,7 @@
 //! wgpu surface before that.
 
 use std::num::NonZeroIsize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::OnceLock;
 
 use raw_window_handle::{
@@ -38,6 +38,7 @@ const CLASS_NAME: &[u16] = &[
 static DISPLAY_CHANGED: AtomicBool = AtomicBool::new(false);
 static EXPLORER_RESTARTED: AtomicBool = AtomicBool::new(false);
 static PENDING_DISPLAY: AtomicBool = AtomicBool::new(false);
+static POWER_EVENT: AtomicU32 = AtomicU32::new(0);
 static CLASS_INSTANCE: OnceLock<isize> = OnceLock::new();
 static TASKBAR_CREATED_MSG: OnceLock<u32> = OnceLock::new();
 
@@ -85,6 +86,61 @@ pub fn session_locked() -> bool {
     }
 }
 
+/// The current Windows desktop wallpaper path, or an empty string when
+/// Windows has no single image (a solid color or a slideshow). An empty
+/// value cannot be restored later, so callers must not overwrite a saved
+/// path with it.
+#[allow(unsafe_code)]
+pub fn desktop_wallpaper_path() -> String {
+    use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETDESKWALLPAPER};
+
+    let mut buf = vec![0u16; 1024];
+    // SAFETY: SPI_GETDESKWALLPAPER writes a null-terminated wide string
+    // into the buffer. `buf` outlives the call and has room for the path.
+    let result = unsafe {
+        SystemParametersInfoW(
+            SPI_GETDESKWALLPAPER,
+            buf.len() as u32,
+            Some(buf.as_mut_ptr() as *mut core::ffi::c_void),
+            Default::default(),
+        )
+    };
+    if result.is_err() {
+        return String::new();
+    }
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..end])
+}
+
+/// Set the Windows desktop wallpaper to `path` and keep it after sign-out.
+/// An empty path is refused so a missing save cannot blank the desktop.
+#[allow(unsafe_code)]
+pub fn set_desktop_wallpaper(path: &str) -> Result<(), Error> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_SETDESKWALLPAPER,
+    };
+
+    if path.trim().is_empty() {
+        return Err(Error::Win32(
+            "refusing to set an empty desktop wallpaper".to_owned(),
+        ));
+    }
+    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: `wide` is null-terminated and outlives the call.
+    // SPIF_UPDATEINIFILE persists the choice in the user profile, so it
+    // survives a restart and an uninstall. SPIF_SENDCHANGE broadcasts
+    // the change to running shell windows.
+    unsafe {
+        SystemParametersInfoW(
+            SPI_SETDESKWALLPAPER,
+            0,
+            Some(wide.as_ptr() as *mut core::ffi::c_void),
+            SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+        )
+    }
+    .map_err(|err| Error::Win32(format!("set desktop wallpaper failed: {err}")))
+}
+
 /// What the last pump observed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PumpEvent {
@@ -94,6 +150,10 @@ pub enum PumpEvent {
     DisplayChange,
     /// Explorer restarted (`TaskbarCreated`).
     ExplorerRestart,
+    /// The machine is suspending (`PBT_APMSUSPEND`).
+    PowerSuspend,
+    /// The machine resumed (`PBT_APMRESUMEAUTOMATIC`).
+    PowerResume,
 }
 
 /// Copy of an HWND the renderer can turn into a wgpu surface.
@@ -271,6 +331,17 @@ pub fn pump_messages() -> PumpEvent {
 /// display change arriving in the same drain stays queued for the next tick
 /// instead of being lost.
 fn pump_pending() -> PumpEvent {
+    // Power events first. Bits: 1 = suspend, 2 = resume. Both queued are
+    // delivered suspend first, so nothing is lost in that order.
+    match POWER_EVENT.swap(0, Ordering::AcqRel) {
+        1 => return PumpEvent::PowerSuspend,
+        2 => return PumpEvent::PowerResume,
+        3 => {
+            POWER_EVENT.fetch_or(2, Ordering::AcqRel);
+            return PumpEvent::PowerSuspend;
+        }
+        _ => {}
+    }
     if PENDING_DISPLAY.swap(false, Ordering::Relaxed) {
         return PumpEvent::DisplayChange;
     }
@@ -425,11 +496,20 @@ unsafe extern "system" fn wnd_proc(
     lparam: windows::Win32::Foundation::LPARAM,
 ) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::UI::WindowsAndMessaging::{
-        DefWindowProcW, WM_DISPLAYCHANGE, WM_DPICHANGED,
+        DefWindowProcW, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, WM_DISPLAYCHANGE, WM_DPICHANGED,
+        WM_POWERBROADCAST,
     };
 
     if msg == WM_DISPLAYCHANGE || msg == WM_DPICHANGED {
         DISPLAY_CHANGED.store(true, Ordering::Relaxed);
+    } else if msg == WM_POWERBROADCAST {
+        // Suspend and resume arrive as wParam codes. Automatic resume also
+        // fires after a critical resume, so it covers both wake paths.
+        if wparam.0 as u32 == PBT_APMSUSPEND {
+            POWER_EVENT.fetch_or(1, Ordering::AcqRel);
+        } else if wparam.0 as u32 == PBT_APMRESUMEAUTOMATIC {
+            POWER_EVENT.fetch_or(2, Ordering::AcqRel);
+        }
     } else if let Some(&taskbar_msg) = TASKBAR_CREATED_MSG.get() {
         if taskbar_msg != 0 && msg == taskbar_msg {
             EXPLORER_RESTARTED.store(true, Ordering::Relaxed);

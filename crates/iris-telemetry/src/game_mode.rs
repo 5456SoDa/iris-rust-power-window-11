@@ -20,6 +20,38 @@ pub struct PixelRect {
     pub height: i32,
 }
 
+/// True when every visible, uncloaked window above the desktop covers the
+/// output between them. This is the occluded case: no single window is
+/// fullscreen, but the desktop is still invisible, so drawing is wasted.
+/// The wallpaper's own window and shell surfaces are excluded by the caller
+/// probe on Windows. On other platforms this stays false.
+pub fn union_covers_output(windows: &[PixelRect], output: PixelRect) -> bool {
+    if output.width <= 0 || output.height <= 0 {
+        return false;
+    }
+    // Sample a 4x4 grid over the output. 16 probes are cheap beside a frame
+    // and exact enough for the pause decision: a window edge landing inside
+    // one cell can only delay occlusion by one sample period.
+    let step_x = (output.width.max(1) as f32 / 4.0).ceil() as i32;
+    let step_y = (output.height.max(1) as f32 / 4.0).ceil() as i32;
+    for gy in 0..4 {
+        for gx in 0..4 {
+            let px = output.x + gx * step_x + step_x / 2;
+            let py = output.y + gy * step_y + step_y / 2;
+            let hit = windows.iter().any(|w| {
+                px >= w.x
+                    && px < w.x.saturating_add(w.width)
+                    && py >= w.y
+                    && py < w.y.saturating_add(w.height)
+            });
+            if !hit {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Fraction of `output` covered by `window`, in `0.0..=1.0`.
 pub fn coverage_ratio(window: PixelRect, output: PixelRect) -> f32 {
     let area = i64::from(output.width) * i64::from(output.height);
@@ -101,6 +133,11 @@ pub(crate) fn probe_fullscreen() -> bool {
 /// has one entry per output: `true` when the foreground window covers that
 /// output (a borderless popup counts at 90%). On non-Windows platforms every
 /// entry falls back to the global probe result.
+///
+/// This also reports occlusion: when no single window is fullscreen but
+/// several visible windows together cover the output, the entry is `true`
+/// too. The daemon only pauses when the user enabled fullscreen pausing, so
+/// the extra signal is free for that policy and idle on `false` otherwise.
 pub fn probe_covered(outputs: &[PixelRect]) -> Vec<bool> {
     #[cfg(windows)]
     {
@@ -163,33 +200,71 @@ fn sway_socket_fullscreen(path: &std::path::Path) -> Option<bool> {
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
+fn window_rect(
+    hwnd: windows::Win32::Foundation::HWND,
+) -> Option<(PixelRect, bool)> {
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindowVisible, GWL_STYLE, WS_CHILD, WS_POPUP,
+    };
+
+    if hwnd.is_invalid()
+        || unsafe { IsWindowVisible(hwnd) }.0 == 0
+        || unsafe { IsIconic(hwnd) }.0 != 0
+        || is_ignored_window(hwnd)
+    {
+        return None;
+    }
+    // SAFETY: GWL_STYLE reads style bits of a live window handle.
+    let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32;
+    // Children are not independent screen windows. Popups and normal
+    // windows both count: a maximized app is a normal window.
+    if style & WS_CHILD.0 != 0 {
+        return None;
+    }
+    let mut cloaked: u32 = 0;
+    // SAFETY: DWMWA_CLOAKED writes a u32 flag through this pointer.
+    let cloaked_ok = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut _ as *mut core::ffi::c_void,
+            std::mem::size_of::<u32>() as u32,
+        )
+    }
+    .is_ok();
+    if cloaked_ok && cloaked != 0 {
+        return None;
+    }
+    let mut rc = windows::Win32::Foundation::RECT::default();
+    // SAFETY: `rc` is a writable local RECT; hwnd is the live window.
+    if unsafe { GetWindowRect(hwnd, &mut rc) }.is_err() {
+        return None;
+    }
+    let rect = PixelRect {
+        x: rc.left,
+        y: rc.top,
+        width: rc.right.saturating_sub(rc.left),
+        height: rc.bottom.saturating_sub(rc.top),
+    };
+    if rect.width <= 0 || rect.height <= 0 {
+        return None;
+    }
+    Some((rect, style & WS_POPUP.0 != 0))
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
 fn probe_windows() -> bool {
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindowVisible,
-        GWL_STYLE, WS_POPUP,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
-    // SAFETY: GetForegroundWindow returns the foreground HWND for this desktop,
-    // or null when there is none. A null handle is not queried further.
     let hwnd = unsafe { GetForegroundWindow() };
-    if hwnd.is_invalid() {
+    let Some((foreground, popup)) = window_rect(hwnd) else {
         return false;
-    }
-    if unsafe { IsWindowVisible(hwnd) }.0 == 0 || unsafe { IsIconic(hwnd) }.0 != 0 {
-        return false;
-    }
-    if is_ignored_window(hwnd) {
-        return false;
-    }
-    let mut window = windows::Win32::Foundation::RECT::default();
-    // SAFETY: `hwnd` is the live foreground window. `window` is a local RECT
-    // written by GetWindowRect and read only after the call returns.
-    if unsafe { GetWindowRect(hwnd, &mut window) }.is_err() {
-        return false;
-    }
+    };
     let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
     if monitor.is_invalid() {
         return false;
@@ -204,16 +279,6 @@ fn probe_windows() -> bool {
     if unsafe { GetMonitorInfoW(monitor, &mut info) }.0 == 0 {
         return false;
     }
-    // SAFETY: GWL_STYLE reads the window's style bits. The hwnd is still the
-    // foreground window from this call. The value is a bitfield, not a pointer.
-    let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) };
-    let popup = (style as u32) & WS_POPUP.0 != 0;
-    let foreground = PixelRect {
-        x: window.left,
-        y: window.top,
-        width: window.right.saturating_sub(window.left),
-        height: window.bottom.saturating_sub(window.top),
-    };
     let output = PixelRect {
         x: info.rcMonitor.left,
         y: info.rcMonitor.top,
@@ -226,40 +291,49 @@ fn probe_windows() -> bool {
 #[cfg(windows)]
 #[allow(unsafe_code)]
 fn probe_windows_covered(outputs: &[PixelRect]) -> Vec<bool> {
-    let fallback = outputs.iter().map(|_| false).collect::<Vec<_>>();
+    let fallback: Vec<bool> = outputs.iter().map(|_| false).collect();
     if outputs.is_empty() {
         return fallback;
     }
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindowVisible,
-        GWL_STYLE, WS_POPUP,
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetForegroundWindow};
+
+    // Fullscreen check on the foreground window, per output.
+    let foreground_hits: Vec<bool> = match window_rect(unsafe { GetForegroundWindow() }) {
+        Some((rect, popup)) => outputs
+            .iter()
+            .map(|output| covers_output(rect, *output, popup))
+            .collect(),
+        None => fallback.clone(),
     };
-    // SAFETY: same foreground contract as probe_windows; a null handle is not queried.
-    let hwnd = unsafe { GetForegroundWindow() };
-    if hwnd.is_invalid()
-        || unsafe { IsWindowVisible(hwnd) }.0 == 0
-        || unsafe { IsIconic(hwnd) }.0 != 0
-        || is_ignored_window(hwnd)
-    {
-        return fallback;
+    if foreground_hits.iter().all(|hit| *hit) {
+        return foreground_hits;
     }
-    let mut window = windows::Win32::Foundation::RECT::default();
-    // SAFETY: hwnd is the live foreground window; window is a writable local RECT.
-    if unsafe { GetWindowRect(hwnd, &mut window) }.is_err() {
-        return fallback;
+
+    // Occlusion: several windows can hide the desktop together even though
+    // none is fullscreen. EnumWindows visits top-level windows in Z order.
+    let mut rects: Vec<PixelRect> = Vec::new();
+    unsafe extern "system" fn enum_cb(
+        hwnd: windows::Win32::Foundation::HWND,
+        lparam: windows::Win32::Foundation::LPARAM,
+    ) -> windows::Win32::Foundation::BOOL {
+        let rects = unsafe { &mut *(lparam.0 as *mut Vec<PixelRect>) };
+        if let Some((rect, _)) = window_rect(hwnd) {
+            rects.push(rect);
+        }
+        windows::Win32::Foundation::BOOL(1)
     }
-    // SAFETY: GWL_STYLE reads style bits of the live foreground window.
-    let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) };
-    let popup = (style as u32) & WS_POPUP.0 != 0;
-    let foreground = PixelRect {
-        x: window.left,
-        y: window.top,
-        width: window.right.saturating_sub(window.left),
-        height: window.bottom.saturating_sub(window.top),
+    // SAFETY: `rects` outlives EnumWindows. The callback only pushes into
+    // it through LPARAM and returns TRUE to keep enumerating.
+    let _ = unsafe {
+        EnumWindows(
+            Some(enum_cb),
+            windows::Win32::Foundation::LPARAM((&mut rects as *mut Vec<PixelRect>) as isize),
+        )
     };
     outputs
         .iter()
-        .map(|output| covers_output(foreground, *output, popup))
+        .enumerate()
+        .map(|(index, output)| foreground_hits[index] || union_covers_output(&rects, *output))
         .collect()
 }
 
@@ -326,6 +400,15 @@ mod tests {
         assert!(ratio < 0.97 && ratio >= 0.90, "{ratio}");
         assert!(covers_output(window, output(), true));
         assert!(!covers_output(window, output(), false));
+    }
+
+    #[test]
+    fn union_of_windows_can_occlude() {
+        let left = PixelRect { x: 0, y: 0, width: 960, height: 1080 };
+        let right = PixelRect { x: 960, y: 0, width: 960, height: 1080 };
+        assert!(union_covers_output(&[left, right], output()));
+        assert!(!union_covers_output(&[left], output()));
+        assert!(!union_covers_output(&[], output()));
     }
 
     #[test]

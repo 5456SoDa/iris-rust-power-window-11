@@ -3,6 +3,33 @@
 The current release supports Linux and Windows. macOS has no wallpaper backend. The
 daemon returns an unsupported error there.
 
+## Linux desktop support, in one page
+
+Lumora draws on the Wayland layer-shell. Nothing else is the same path.
+
+| Desktop | Animated wallpaper | What you must do |
+| --- | --- | --- |
+| KDE Plasma (Wayland) | Yes, direct (`zwlr_layer_shell_v1`) | Nothing extra. |
+| Hyprland | Yes, direct | Nothing extra. |
+| Sway and other wlroots compositors | Yes, direct | Nothing extra. |
+| GNOME on Wayland | Stills direct; video, GIF and web need the bundled Shell extension | Install `iris-wallpaper@iris` from **Settings -> GNOME Shell Wayland integration**, then log out and back in once. |
+| GNOME on X11 | No | Impossible for any live wallpaper tool: X11 has no background layer protocol. Use a still image. |
+| Any X11 session (XFCE, MATE, Cinnamon, ...) | No | Same reason. Log in to a Wayland session, or use a still image. |
+
+There is no X11 backend and none is planned. On X11 the manager still
+opens, but Apply returns an unsupported error instead of drawing a window
+above your desktop.
+
+Scenes and `.pkg` files need a GPU layer. On GNOME Wayland they are not
+available; images, video, GIF and web wallpapers are. On X11 nothing
+animated is available.
+
+Wallpaper Engine `.pkg` files are a third party format. Lumora only opens
+`.pkg` files you already have on your own disk. It never ships, downloads,
+or redistributes them, and no sample `.pkg` is included in this
+repository. Opening a file you own is your decision; Lumora's own scene
+format is the directory scene (see the `iris-scene` crate).
+
 ## Support matrix
 
 | Capability | Linux | Windows |
@@ -21,7 +48,9 @@ daemon returns an unsupported error there.
 A compositor without `zwlr_layer_shell_v1` cannot host a GPU wallpaper. GNOME
 is in that group. A still image is applied with `gsettings` on
 `org.gnome.desktop.background`, including the dark-mode URI. Clear restores
-the values saved in `$XDG_STATE_HOME/iris/desktop-background.json`.
+the values saved in `$XDG_STATE_HOME/iris/desktop-background.json`. X11
+sessions have no such fallback: the daemon refuses animated wallpapers
+there because there is no layer to draw on.
 
 Video and GIF are not opened as a borderless window. The daemon stages the
 file in a per-monitor directory and creates a GTK surface titled

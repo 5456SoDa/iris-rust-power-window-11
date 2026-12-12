@@ -6,6 +6,28 @@ Lumora uses a two-part version: `0.1.x` is a patch line.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-12
+
+### Added
+
+- Wallpaper playback now pauses automatically on screen lock and on
+  suspend on Windows, regardless of the fullscreen-pause settings, and
+  resumes after wake with the media clock rebased (no jump by the slept
+  duration). Web wallpapers get the same hard pause.
+- Fullscreen detection also covers occlusion on Windows: several visible
+  windows that together hide the desktop pause playback like a fullscreen
+  window does.
+- The previous Windows desktop picture is saved before the first apply
+  and restored when the wallpaper is cleared, when the daemon shuts down,
+  and when Lumora is uninstalled (but not on upgrade).
+
+### Security
+
+- Web wallpapers served from `iris://wallpaper` now carry a strict
+  Content Security Policy: default `none`, scripts/styles/media only from
+  the wallpaper's own files, and no network connections. A page that tries
+  to fetch `https:` URLs or load `file:` assets is blocked by the webview.
+
 ### Fixed
 
 - Video wallpapers (MP4 and other Media Foundation formats) failed to start on

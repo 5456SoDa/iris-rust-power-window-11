@@ -43,17 +43,25 @@ pub(crate) fn context_step(
     }
 }
 
-/// Fullscreen or game focus, gated by the daemon and the wallpaper.
+/// Should this wallpaper pause now?
+///
+/// A locked screen or a suspended machine pauses with no setting checked:
+/// the desktop is invisible then, so drawing only wastes power. A
+/// fullscreen or occluded window pauses only when both the daemon and
+/// this wallpaper allow it.
 pub(crate) fn want_pause(
     daemon_fullscreen: bool,
     daemon_game: bool,
     config: &WallpaperConfig,
     fullscreen: bool,
+    locked: bool,
+    suspended: bool,
 ) -> bool {
-    if !fullscreen {
-        return false;
-    }
-    (daemon_fullscreen && config.pause_on_fullscreen) || (daemon_game && config.pause_on_game)
+    locked
+        || suspended
+        || (fullscreen
+            && ((daemon_fullscreen && config.pause_on_fullscreen)
+                || (daemon_game && config.pause_on_game)))
 }
 
 /// Active presentation cap. On battery the wallpaper cap and `battery_fps` both apply.
@@ -174,9 +182,17 @@ mod tests {
     #[test]
     fn fullscreen_requires_both_the_daemon_and_the_wallpaper() {
         let mut wallpaper = config(None, None);
-        assert!(want_pause(true, true, &wallpaper, true));
+        assert!(want_pause(true, true, &wallpaper, true, false, false));
         wallpaper.pause_on_fullscreen = false;
-        assert!(!want_pause(true, true, &wallpaper, true));
-        assert!(!want_pause(true, true, &wallpaper, false));
+        assert!(!want_pause(true, true, &wallpaper, true, false, false));
+        assert!(!want_pause(true, true, &wallpaper, false, false, false));
+    }
+
+    #[test]
+    fn lock_and_suspend_pause_without_any_setting() {
+        let wallpaper = config(None, None);
+        assert!(want_pause(false, false, &wallpaper, false, true, false));
+        assert!(want_pause(false, false, &wallpaper, false, false, true));
+        assert!(!want_pause(false, false, &wallpaper, false, false, false));
     }
 }

@@ -40,7 +40,7 @@ sudo apt install ./Lumora_0.1.3_amd64.deb
 lumora
 ```
 
-On GNOME Wayland, open **Settings -> GNOME Shell Wayland integration** inside Lumora and install the bundled extension first.
+On GNOME Wayland, open **Settings -> GNOME Shell Wayland integration** inside Lumora and install the bundled extension first. On KDE Plasma, Hyprland and Sway nothing extra is needed. On X11 animated wallpapers are not available (there is no background layer); use a still image or a Wayland session. See [docs/platforms.md](docs/platforms.md).
 
 ---
 
@@ -48,7 +48,7 @@ On GNOME Wayland, open **Settings -> GNOME Shell Wayland integration** inside Lu
 
 | Item | Minimum |
 | --- | --- |
-| OS | Windows 10 (1809+) or Windows 11; Linux with Wayland (wlroots) or GNOME 45+ |
+| OS | Windows 10 (1809+) or Windows 11; Linux Wayland: KDE Plasma, Hyprland, Sway and other wlroots compositors work directly, GNOME 45+ needs the bundled Shell extension. X11 is not supported (no background layer exists there) |
 | CPU | 64-bit dual core |
 | Memory | 4 GB (8 GB for 4K video or web wallpapers) |
 | GPU | DirectX 12 or Vulkan capable, with up-to-date drivers |
@@ -93,7 +93,7 @@ Lumora is strictly a local desktop application built for the user who launches i
 ## Key Capabilities
 
 * **Multi-Format Wallpaper Support**
-  * **Packages & Scenes**: Unpacks Wallpaper Engine `.pkg` archives (`.tex` textures, `scene.json` layered compositions, emitters, shaders) and directory-based scenes.
+  * **Packages & Scenes**: Opens Wallpaper Engine `.pkg` archives you already own on disk (`.tex` textures, `scene.json` layered compositions, emitters, shaders) and directory-based scenes. Lumora never ships or downloads `.pkg` files; no sample package is in this repository.
   * **Video & Animated GIF**: Hardware-accelerated decoding on Linux (VA-API, NVDEC, software fallback via FFmpeg). Windows decodes video with Media Foundation and GIF with the `image` decoder, then draws both through wgpu behind the desktop icons.
   * **Interactive HTML / Web**: Sandboxed WebKitGTK (Linux) and WebView2 (Windows) hosting with custom `iris://` asset routing, pointer forwarding, and live telemetry/audio bridges.
   * **Still Images**: Native composited rendering or desktop-background integration with `Fill`, `Fit`, `Stretch`, and `Center` scaling modes.

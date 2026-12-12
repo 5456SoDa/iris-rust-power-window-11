@@ -2049,8 +2049,7 @@ impl App {
         let daemon_game = self.pause_on_game;
         let mut resume = Vec::new();
         for slot in self.slots.values_mut() {
-            let want =
-                crate::policy::want_pause(daemon_fullscreen, daemon_game, &slot.config, fullscreen);
+            let want = crate::policy::want_pause(daemon_fullscreen, daemon_game, &slot.config, fullscreen, false, false);
             let playing = slot.state == RunState::Playing;
             match crate::policy::context_step(slot.user_paused, slot.auto_paused, playing, want) {
                 crate::policy::ContextStep::Hold => {}
@@ -2084,7 +2083,10 @@ impl App {
         let daemon_fullscreen = self.pause_on_fullscreen;
         let daemon_game = self.pause_on_game;
         for slot in self.webs.values_mut() {
-            crate::loader::apply_policy(slot, fullscreen, daemon_fullscreen, daemon_game);
+            // Linux has no lock/suspend probe in the daemon yet, so the
+            // hard pause stays off here. Wayland compositors stop sending
+            // frame callbacks while suspended anyway.
+            crate::loader::apply_policy(slot, fullscreen, daemon_fullscreen, daemon_game, false, false);
         }
     }
 

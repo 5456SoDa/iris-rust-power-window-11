@@ -81,13 +81,20 @@ pub(crate) fn user_resume(slot: &mut WebSlot) {
     slot.instance.set_paused(false);
 }
 
+/// Apply the pause policy to one web slot.
+///
+/// `locked`/`suspended` pause unconditionally, even when the user turned
+/// fullscreen pausing off, because the desktop cannot be seen at all then.
+/// Linux passes `false` for both: it has no lock/suspend probe yet.
 pub(crate) fn apply_policy(
     slot: &mut WebSlot,
     fullscreen: bool,
     daemon_fullscreen: bool,
     daemon_game: bool,
+    locked: bool,
+    suspended: bool,
 ) {
-    let want = crate::policy::want_pause(daemon_fullscreen, daemon_game, &slot.config, fullscreen);
+    let want = crate::policy::want_pause(daemon_fullscreen, daemon_game, &slot.config, fullscreen, locked, suspended);
     let playing = slot.state == RunState::Playing;
     match crate::policy::context_step(slot.user_paused, slot.auto_paused, playing, want) {
         crate::policy::ContextStep::Hold => {}
