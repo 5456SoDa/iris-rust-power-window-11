@@ -230,8 +230,12 @@ jobs:
           find . -type f ! -name SHA256SUMS.txt -print0 \
             | sort -z \
             | xargs -0 sha256sum \
-            | sed -E 's|  \./|  |' > SHA256SUMS.txt
+            | sed -E 's| [ *][^ ]*/|  |g' > SHA256SUMS.txt
           cat SHA256SUMS.txt
+          if grep -q '/' SHA256SUMS.txt; then
+            echo "SHA256SUMS.txt still contains a folder path" >&2
+            exit 1
+          fi
 
       - name: Attach binaries to the tag
         uses: softprops/action-gh-release@v2
