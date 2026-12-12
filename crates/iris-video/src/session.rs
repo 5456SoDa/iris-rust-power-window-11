@@ -1172,6 +1172,8 @@ mod tests {
                 muted: true,
                 volume: 0.0,
                 rate: 1.0,
+                fps_cap: None,
+                render_scale: 1.0,
             },
         )
         .expect("open");
